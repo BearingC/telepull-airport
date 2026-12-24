@@ -4,7 +4,7 @@
 
 ## 下载
 
-- `TG视频下载器-机场订阅增强版-x86_64.zip`：内含 SPK、安装指南、安装说明和 SHA256SUMS。
+- `tg-syno-dl-2.0.0-0002-airport-x86_64.zip`：内含 SPK、安装指南、安装说明和 SHA256SUMS。
 - `tg-syno-dl-2.0.0-x86_64.spk`：可直接在群晖套件中心手动安装（版本 `2.0.0-0002`）。
 
 ## 主要改动
@@ -33,5 +33,5 @@ dbe1294030de000552bdbb50c6af5f441abdfd4c9b220b52a0f18d832afe478e  安装说明-�
 本次 Release zip 的 SHA-256：
 
 ```text
-5adcd99d447b717cbc78bfd1e9d2ca8e0fe8cd6f6700705a0a69bcb1e11984dd  TG视频下载器-机场订阅增强版-x86_64.zip
+5adcd99d447b717cbc78bfd1e9d2ca8e0fe8cd6f6700705a0a69bcb1e11984dd  tg-syno-dl-2.0.0-0002-airport-x86_64.zip
 ```
