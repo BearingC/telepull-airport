@@ -198,6 +198,24 @@ func newFake(t *testing.T, mode string) (*Adapter, config.Config) {
 	return a, cfg
 }
 
+func TestPoolAccountNamespace(t *testing.T) {
+	a, _ := newFake(t, "proxy")
+	ns := "acct_0123456789abcdef"
+	home, err := a.home(ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(home), "/tdl_home/"+ns) {
+		t.Fatalf("unexpected pool home: %s", home)
+	}
+	if _, err := a.home("acct_short"); err == nil {
+		t.Fatal("accepted invalid pool namespace")
+	}
+	if _, err := a.home("acct_0123456789ABCDEF"); err == nil {
+		t.Fatal("accepted uppercase pool namespace")
+	}
+}
+
 func TestContract(t *testing.T) {
 	a, cfg := newFake(t, "proxy")
 	ctx := context.Background()

@@ -37,7 +37,7 @@ func TestSPKInfo(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"package":     "tg-syno-dl",
-		"version":     version + "-0005",
+		"version":     version + "-0006",
 		"displayname": "TG 视频下载器",
 		"os_min_ver":  "7.0-40000",
 		"dsmuidir":    "ui",

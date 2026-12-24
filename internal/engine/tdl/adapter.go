@@ -27,10 +27,11 @@ import (
 const Version = "v0.20.4"
 
 var (
-	_            engine.TelegramEngine = (*Adapter)(nil)
-	versionLine                        = regexp.MustCompile("(?m)^Version: v?0\\.20\\.4\\r?$")
-	floodPattern                       = regexp.MustCompile("(?i)FLOOD[_ ](?:PREMIUM[_ ])?WAIT(?:[_ :(]+|[^0-9\\r\\n]{1,20})([0-9]{1,9})")
-	errOffline                         = engine.ErrOffline
+	_             engine.TelegramEngine = (*Adapter)(nil)
+	versionLine                         = regexp.MustCompile("(?m)^Version: v?0\\.20\\.4\\r?$")
+	floodPattern                        = regexp.MustCompile("(?i)FLOOD[_ ](?:PREMIUM[_ ])?WAIT(?:[_ :(]+|[^0-9\\r\\n]{1,20})([0-9]{1,9})")
+	poolNamespace                       = regexp.MustCompile(`^acct_[0-9a-f]{16}$`)
+	errOffline                          = engine.ErrOffline
 )
 
 type Adapter struct {
@@ -95,7 +96,7 @@ func privateDir(path string) error {
 }
 
 func (a *Adapter) home(ns string) (string, error) {
-	if ns != "control" && ns != "download" {
+	if ns != "control" && ns != "download" && !poolNamespace.MatchString(ns) {
 		return "", errors.New("未知命名空间")
 	}
 	root := filepath.Join(a.cfg.PkgVar, "tdl_home")

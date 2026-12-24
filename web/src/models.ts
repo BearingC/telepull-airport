@@ -172,3 +172,13 @@ export interface ProxySubscriptionList {
 export interface ProxyStatus {
   managed: boolean; controller: boolean; current: string; subscription_count: number; proxy_url: string
 }
+
+export interface TelegramAccount {
+  id: string; name: string; namespace: string
+  user_id?: number; display_name?: string; username?: string; is_premium?: boolean; primary_dc?: number
+  enabled: boolean; primary?: boolean; online?: boolean; last_error?: string; checked_at?: number
+  created_at?: number; updated_at?: number; in_pool: boolean; logging_in: boolean
+}
+export interface TelegramAccountList {
+  items: TelegramAccount[]; pool_enabled: boolean; primary_online: boolean; primary_dual: boolean
+}

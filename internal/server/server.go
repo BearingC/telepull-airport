@@ -27,7 +27,7 @@ import (
 	"github.com/tg-fnos-dl/tg-fnos-dl/internal/store"
 )
 
-var Version = "2.0.0"
+var Version = "3.1.0"
 
 type mountedPrefixKey struct{}
 
@@ -77,6 +77,8 @@ type Server struct {
 	proxyMu                              sync.Mutex
 	subscriptions                        []proxySubscription
 	proxyBootOnce                        sync.Once
+	telegramAccounts                     []telegramAccount
+	telegramPoolEnabled                  bool
 }
 
 func New(parent context.Context, c config.Config, db *store.Store, api engine.TelegramEngine) (*Server, error) {

@@ -19,9 +19,11 @@ import (
 var errBusy = errors.New("已有登录流程正在进行")
 
 type loginFlow struct {
-	owner   string
-	session engine.LoginSession
-	cancel  context.CancelFunc
+	owner     string
+	session   engine.LoginSession
+	cancel    context.CancelFunc
+	accountID string
+	namespace string
 }
 
 type loginRequest struct {
@@ -113,23 +115,31 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request, mode string)
 	if v.Namespace == "" {
 		v.Namespace = "control"
 	}
-	if v.Namespace != "control" && v.Namespace != "download" {
-		fail(w, 400, errors.New("命名空间无效"))
-		return
-	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.flow != nil {
+		s.mu.Unlock()
 		fail(w, 409, errBusy)
 		return
 	}
-	if s.bindCancel != nil {
-		s.bindCancel()
+	extraID := ""
+	if v.Namespace != "control" && v.Namespace != "download" {
+		acc := s.findTelegramAccountByNamespaceLocked(v.Namespace)
+		if acc == nil || acc.Primary {
+			s.mu.Unlock()
+			fail(w, 400, errors.New("命名空间无效"))
+			return
+		}
+		extraID = acc.ID
 	}
-	s.stopWorkers()
-	s.configure(nil)
+	if extraID == "" {
+		if s.bindCancel != nil {
+			s.bindCancel()
+		}
+		s.stopWorkers()
+		s.configure(nil)
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, 180*time.Second)
-	flow := &loginFlow{owner: auth.SessionID(r.Context()), cancel: cancel}
+	flow := &loginFlow{owner: auth.SessionID(r.Context()), cancel: cancel, accountID: extraID, namespace: v.Namespace}
 	s.flow = flow
 	emit := func(ev engine.LoginEvent) {
 		switch ev.Kind {
@@ -156,7 +166,10 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request, mode string)
 		cancel()
 		s.flow = nil
 		s.hub.private(flow.owner, "login_error", redact.RedactString(e.Error()))
-		s.bind()
+		if extraID == "" {
+			s.bind()
+		}
+		s.mu.Unlock()
 		fail(w, 400, e)
 		return
 	}
@@ -165,6 +178,10 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request, mode string)
 		defer s.wg.Done()
 		defer cancel()
 		err := flow.session.Wait()
+		if extraID != "" {
+			s.finishExtraLogin(flow, v.Namespace, extraID, err)
+			return
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.flow = nil
@@ -184,7 +201,110 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request, mode string)
 			s.hub.private(flow.owner, "login_done", v.Namespace)
 		}
 	}()
+	s.mu.Unlock()
 	respond(w, nil, nil)
+}
+
+func (s *Server) clearLoginFlow(flow *loginFlow) {
+	s.mu.Lock()
+	if s.flow == flow {
+		s.flow = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) finishExtraLogin(flow *loginFlow, namespace, accountID string, loginErr error) {
+	if s.ctx.Err() != nil {
+		s.clearLoginFlow(flow)
+		return
+	}
+	if loginErr != nil {
+		s.clearLoginFlow(flow)
+		s.setTelegramAccountLoginError(accountID, redact.RedactString(loginErr.Error()))
+		s.hub.private(flow.owner, "login_error", redact.RedactString(loginErr.Error()))
+		return
+	}
+	probeCtx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	info, probeErr := s.api.ProbeAuth(probeCtx, namespace)
+	cancel()
+	if s.ctx.Err() != nil {
+		s.clearLoginFlow(flow)
+		return
+	}
+	if probeErr != nil || !info.Online || info.UserID <= 0 {
+		msg := "登录完成但会话未上线"
+		if probeErr != nil {
+			msg = redact.RedactString(probeErr.Error())
+		}
+		s.clearLoginFlow(flow)
+		s.setTelegramAccountLoginError(accountID, msg)
+		s.hub.private(flow.owner, "login_error", msg)
+		return
+	}
+	now := time.Now().Unix()
+	s.mu.Lock()
+	acc := s.findTelegramAccountByIDLocked(accountID)
+	if acc == nil {
+		if s.flow == flow {
+			s.flow = nil
+		}
+		s.mu.Unlock()
+		s.hub.private(flow.owner, "login_error", "账号已被删除")
+		return
+	}
+	acc.UserID = info.UserID
+	if info.DisplayName != "" {
+		acc.DisplayName = info.DisplayName
+	}
+	if info.Username != "" {
+		acc.Username = info.Username
+	}
+	if info.IsPremium != nil {
+		v := *info.IsPremium
+		acc.IsPremium = &v
+	}
+	if info.PrimaryDC > 0 {
+		acc.PrimaryDC = info.PrimaryDC
+	}
+	acc.Online = true
+	acc.LastError = ""
+	acc.CheckedAt = now
+	acc.UpdatedAt = now
+	if err := s.saveTelegramAccountsLocked(s.ctx); err != nil {
+		if s.flow == flow {
+			s.flow = nil
+		}
+		s.mu.Unlock()
+		s.hub.private(flow.owner, "login_error", "保存账号失败")
+		return
+	}
+	s.stopWorkers()
+	err := s.bind()
+	if s.flow == flow {
+		s.flow = nil
+	}
+	s.mu.Unlock()
+	if err != nil {
+		s.hub.private(flow.owner, "login_error", redact.RedactString(err.Error()))
+		return
+	}
+	s.hub.private(flow.owner, "login_done", namespace)
+}
+
+func (s *Server) setTelegramAccountLoginError(accountID, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.findTelegramAccountByIDLocked(accountID)
+	if acc == nil || acc.Primary {
+		return
+	}
+	acc.LastError = message
+	acc.CheckedAt = time.Now().Unix()
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancel()
+	if err := s.saveTelegramAccountsLocked(ctx); err != nil {
+		s.audit("telegram_accounts", err)
+	}
 }
 
 func (s *Server) loginInput(w http.ResponseWriter, r *http.Request) {

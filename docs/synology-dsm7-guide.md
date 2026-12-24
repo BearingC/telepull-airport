@@ -1,16 +1,17 @@
-# 群晖 Synology DSM 7 安装与使用指南 · tg-syno-dl (v2.0 机场订阅增强版)
+# 群晖 Synology DSM 7 安装与使用指南 · tg-syno-dl (v3.1.0 机场订阅增强版)
 
 本文档适用于在 **群晖 Synology DSM 7.0 / 7.1 / 7.2 及以上系统** 上通过 **套件中心原生安装包（`.spk`）** 部署和使用「TG 视频下载器」。
 
 > **机场订阅增强版（本压缩包）**
 > 
-> 本安装包在原 2.0.0 基础上内置了 `mihomo v1.19.35`，安装/升级时可以直接填写 **Clash Verge / Clash Meta / mihomo 能用的机场订阅链接**，无需在群晖上另外安装 Clash。内置代理只监听本机 `127.0.0.1:17890`，下载器会自动使用它。管理台现在支持 **多个机场订阅、按地区分组、流量/到期时间查看、手动更新订阅**；侧边栏「代理面板」内嵌 `MetaCubeX/metacubexd v1.281.1`，可切换订阅、地区和具体节点，并查看节点延迟、流量与连接信息。
+> 本安装包在原 2.0.0 基础上内置了 `mihomo v1.19.35`，安装/升级时可以直接填写 **Clash Verge / Clash Meta / mihomo 能用的机场订阅链接**，无需在群晖上另外安装 Clash。内置代理只监听本机 `127.0.0.1:17890`，下载器会自动使用它。管理台现在支持 **多个机场订阅、按地区分组、流量/到期时间查看、手动更新订阅**；侧边栏「代理面板」内嵌 `MetaCubeX/metacubexd v1.281.1`，可切换订阅、地区和具体节点，并查看节点延迟、流量与连接信息。侧边栏「Telegram 账号池」支持添加备用 Telegram 账号，在主账号限流时接替轮询导出和下载。
 > 
 > **适用架构**：当前 GitHub Release 提供 `x86_64`（Intel / AMD）安装包；源码构建脚本支持 `x86_64` 与 `arm64`，ARM 机型可按第 9 节自行构建。
 
 > **核心特性**
 > 
 > - **机场订阅直用 + 多订阅/地区切换（本增强版）**：安装向导填写首个 Clash 订阅即可自动启用内置 mihomo；安装后可在管理台添加多个订阅、查看流量/到期时间，并在内嵌代理面板中切换订阅、地区和节点。无需另外部署代理客户端。
+> - **多 Telegram 账号池（本增强版）**：主账号负责登录态和对话控制面；可添加多个备用账号分别授权，主账号限流/冷却时自动接替轮询导出和下载。备用账号需加入目标频道，主账号仍需保持在线。
 > - **免 Docker、零运行时依赖**：Go 后端与 Vue 3 管理台编译为单一静态程序，内置 `iyear/tdl v0.20.4`，低配 ARM 群晖（如 J 系列 / Value 系列）与 x86 Plus 系列均可原生流畅运行。
 > - **免申请 `api_id` / `api_hash`**：直接使用个人 Telegram 手机端扫码授权。
 > - **符合 DSM 7 非 `root` 安全规范**：套件全程以群晖专属低权限系统内部账号 `sc-tg-syno-dl` 运行，仅能访问你明确授权的共享文件夹。
@@ -38,8 +39,8 @@
 
 | 安装包文件名                        | 适用 CPU 架构                   | 常见群晖代表机型                                                                                                                                 |
 | ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `tg-syno-dl-2.0.0-x86_64.spk` | Intel / AMD 64 位 (`x86_64`) | **Plus / xs+ / SA 系列及主流 x86 设备**：DS220+、DS224+、DS420+、DS423+、DS720+、DS723+、DS918+、DS920+、DS923+、DS1520+、DS1522+、DS1621+、DS1821+、SA6400 等 |
-| `tg-syno-dl-2.0.0-arm64.spk`  | ARMv8 64 位 (`aarch64`)      | **Value / J 系列 64 位 ARM 机型**：DS120j、DS124、DS218、DS218play、DS220j、DS223、DS223j、DS418、DS420j、DS423 等                                       |
+| `tg-syno-dl-3.1.0-x86_64.spk` | Intel / AMD 64 位 (`x86_64`) | **Plus / xs+ / SA 系列及主流 x86 设备**：DS220+、DS224+、DS420+、DS423+、DS720+、DS723+、DS918+、DS920+、DS923+、DS1520+、DS1522+、DS1621+、DS1821+、SA6400 等 |
+| `tg-syno-dl-3.1.0-arm64.spk`  | ARMv8 64 位 (`aarch64`)      | **Value / J 系列 64 位 ARM 机型**：DS120j、DS124、DS218、DS218play、DS220j、DS223、DS223j、DS418、DS420j、DS423 等                                       |
 
 - 如不确定机型架构，可在群晖开启 SSH 后执行 `uname -m`：输出 `x86_64` 选 `x86_64.spk`，输出 `aarch64` 选 `arm64.spk`。
 - 暂不支持 32 位老旧机型（`armv7l` / `i686`）或 DSM 6.2 系统。
@@ -161,6 +162,17 @@ tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log
      - **会员高速档（Telegram Premium 推荐）**：4 并发 × 12 线程
    - **可选进阶 · 并发加速通道**：仅当长期满速下载数 GB 超大文件、且希望同时零阻塞扫描新消息时，可展开页面底部「并发加速通道」，用**同一个 Telegram 账号**再扫一次码开启双会话并行。
 
+### 5.3 多 Telegram 账号池（本增强版新增）
+
+除了主账号，还可以添加多个备用 Telegram 账号，在主账号限流或进入冷却时接替轮询、历史扫描和下载。主账号仍负责登录态、对话列表、资料刷新和扫描控制，**必须保持在线**。
+
+1. 侧边栏进入 **「Telegram 账号池」**，点击 **「添加下载账号」**，填写一个便于区分的名称，然后选择 **「扫码登录」** 或 **「手机号验证码登录」**。
+2. 按提示完成 Telegram 授权（扫码或验证码/两步验证）。每个备用账号使用独立的 tdl 会话，**不会覆盖主账号**。登录成功后页面会显示在线状态、Telegram 用户名/ID 和“已加入轮换”。
+3. 确认「多账号下载轮换」开关已启用。页面会显示“主账号 + N 个备用账号”；如果修改账号启用/禁用状态或刚登录完成，可点击「重新加载下载池」让轮换立即生效。多账号登录期间主账号现有任务继续运行，登录成功后会短暂重载下载池。
+4. 备用账号必须已经加入你要处理的频道/群组。轮换到某个备用账号时，如果该账号没有目标频道权限，该频道可能报错；没有加入的账号请先加入，或将其禁用。
+5. 每个备用账号可单独 **禁用/启用**、**退出登录** 或 **删除**。删除会退出该账号登录并移除会话。主账号不能在这里删除或禁用，仍由「系统设置 → Telegram 账号」管理。
+6. 主账号限流或进入冷却时，系统会优先改用备用账号执行轮询导出和下载；备用账号掉线会被暂时跳过，恢复后可点击「重新加载下载池」重新纳入。主账号本身离线时，控制面仍不可用，请先重新登录主账号。
+
 ---
 
 ## 6. 第六步：核心下载玩法（订阅 `#标签` 分流、遥控器、随手下）
@@ -245,7 +257,7 @@ tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log
 curl -fsS http://127.0.0.1:18880/api/health
 ```
 
-正常应返回 `{"engine_mode":"tdl","engine_ready":true,"version":"2.0.0"}`。
+正常应返回 `{"engine_mode":"tdl","engine_ready":true,"version":"3.1.0"}`。
 
 ### 8.3 忘记 Web 管理台管理员密码（SSH 一键重置）
 
@@ -284,7 +296,7 @@ SERVICE_PORT=18881
     sudo sh -c 'for f in /var/packages/tg-syno-dl/var/state/app.pid /var/packages/tg-syno-dl/var/state/mihomo.pid; do p=$(cat "$f" 2>/dev/null); [ -n "$p" ] && kill "$p" 2>/dev/null; done'
     ```
     若进程仍未结束，可再用 `sudo kill -9 <pid>`；确认 `ps w | grep -E 'tg-fnos-dl|mihomo'` 已没有本套件进程后，重新安装或卸载。不要同时点多个卸载/升级任务。
-  - 升级到 0005 后，正常停用/卸载不会再受该锁影响。
+  - 升级到 3.1.0 后，正常停用/卸载不会再受该锁影响。
 - **管理台「浏览目录」里看不到我新建或已有的共享文件夹？**
   - 请确认已在 **「控制面板 → 共享文件夹 → 编辑 → 权限 → 左上角切换为『系统内部帐号』」** 中给 `sc-tg-syno-dl` 勾选了 **「可读写」**，并且授权后在套件中心 **重启（停用再启用）** 了一次本套件。
 - **通过域名 HTTPS 打开后提示连接断开或扫码二维码刷不出？**
@@ -315,20 +327,20 @@ SERVICE_PORT=18881
 powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all
 
 # 仅构建指定架构或指定离线 tdl 缓存目录
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0005
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 3.1.0 -Build 0006
 ```
 
 ### Linux / macOS Bash
 
 ```bash
 bash scripts/build-spk.sh --arch all
-bash scripts/build-spk.sh --arch arm64 --version 2.0.0 --build 0005
+bash scripts/build-spk.sh --arch arm64 --version 3.1.0 --build 0006
 ```
 
 - 构建脚本会自动执行前端 TypeScript 类型检查与 Vite 打包、静态交叉编译 Linux `amd64` / `arm64` 二进制、校验 `iyear/tdl v0.20.4` 与 `MetaCubeX/mihomo v1.19.35` 官方发行包 SHA-256（缓存于 `dist/tdl-cache/v0.20.4/` 与 `dist/mihomo-cache/v1.19.35/`）、生成多分辨率 DSM 图标，并自检外层非压缩 tar 结构、MD5 `checksum`、`mihomo` 与 `metacubexd` 许可证及 Linux `0755` 执行权限位。
 - 输出产物：
-  - `dist/tg-syno-dl-2.0.0-x86_64.spk`
-  - `dist/tg-syno-dl-2.0.0-arm64.spk`
+  - `dist/tg-syno-dl-3.1.0-x86_64.spk`
+  - `dist/tg-syno-dl-3.1.0-arm64.spk`
 - 安装包附带未经修改的 `iyear/tdl v0.20.4`（适用 GNU AGPL v3）、`MetaCubeX/mihomo v1.19.35`（适用 GNU GPL v3）以及 `MetaCubeX/metacubexd v1.281.1` 静态面板资源（适用 MIT），对外再分发 `.spk` 时请遵守[根目录 README 中的第三方开源许可说明](../README.md#第三方开源许可)。
 
 ### 本增强包相对原版的改动

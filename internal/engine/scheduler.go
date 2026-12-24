@@ -136,16 +136,42 @@ func (s *Scheduler) Do(ctx context.Context, k Kind, fn func(context.Context) err
 	return fn(ctx)
 }
 
-// Sessions 仅在两个独立会话都已上线且属于同一账号时分离下载槽位。
+// DownloadPoolAccount 是账号池中额外授权的会话。它们只用于批量导出和下载，
+// 不承担对话列表、资料和登录等主账号控制面操作。
+type DownloadPoolAccount struct {
+	ID        string
+	Namespace string
+	UserID    int64
+}
+
+type workSlot struct {
+	ns           string
+	scheduler    *Scheduler
+	primary      bool
+	accountID    string
+	offlineUntil time.Time
+}
+
+// Sessions 仅在主账号在线时建立；额外下载池账号必须与主账号属于同一工作账号组，
+// 但可以各自属于不同的 Telegram 账号，用来在限流或单账号故障时接替导出和下载。
 type Sessions struct {
 	api               TelegramEngine
 	control, download *Scheduler
 	downloadNS        string
 	userID            int64
 	account           AccountInfo
+	exportSlots       []*workSlot
+	downloadSlots     []*workSlot
+	slotMu            sync.Mutex
 }
 
 func NewSessions(ctx context.Context, api TelegramEngine, dual bool) (*Sessions, error) {
+	return NewSessionsWithPool(ctx, api, dual, nil)
+}
+
+// NewSessionsWithPool 额外探测下载池账号。任一备用账号探测失败只被忽略，
+// 主账号仍按原有规则建立绑定。
+func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, pool []DownloadPoolAccount) (*Sessions, error) {
 	c := new(Scheduler)
 	s := &Sessions{api: api, control: c, download: c, downloadNS: "control"}
 	names := []string{"control"}
@@ -178,6 +204,47 @@ func NewSessions(ctx context.Context, api TelegramEngine, dual bool) (*Sessions,
 		s.download = new(Scheduler)
 		s.downloadNS = "download"
 	}
+	s.exportSlots = []*workSlot{{ns: "control", scheduler: s.control, primary: true, accountID: "primary"}}
+	s.downloadSlots = []*workSlot{{ns: s.downloadNS, scheduler: s.download, primary: true, accountID: "primary"}}
+
+	// 并发探测备用账号，避免一个离线账号拖慢主账号启动。
+	if len(pool) > 0 {
+		type probeResult struct {
+			account DownloadPoolAccount
+			info    AccountInfo
+			err     error
+		}
+		results := make(chan probeResult, len(pool))
+		for _, account := range pool {
+			if account.Namespace == "" || account.Namespace == "control" || account.Namespace == "download" {
+				results <- probeResult{account: account, err: errors.New("账号池命名空间冲突")}
+				continue
+			}
+			go func(account DownloadPoolAccount) {
+				probeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+				defer cancel()
+				info, err := api.ProbeAuth(probeCtx, account.Namespace)
+				results <- probeResult{account: account, info: info, err: err}
+			}(account)
+		}
+		seen := make(map[string]bool)
+		for range pool {
+			result := <-results
+			if result.err != nil || !result.info.Online || result.info.UserID <= 0 {
+				continue
+			}
+			if result.account.UserID > 0 && result.account.UserID != result.info.UserID {
+				continue
+			}
+			if seen[result.account.Namespace] {
+				continue
+			}
+			seen[result.account.Namespace] = true
+			slot := &workSlot{ns: result.account.Namespace, scheduler: new(Scheduler), accountID: result.account.ID}
+			s.exportSlots = append(s.exportSlots, slot)
+			s.downloadSlots = append(s.downloadSlots, slot)
+		}
+	}
 	return s, nil
 }
 
@@ -195,17 +262,115 @@ func (s *Sessions) BackoffUntil() time.Time {
 	return t
 }
 
+// DownloadPoolNamespaces 返回当前下载池实际包含的命名空间（含主下载槽位）。
+func (s *Sessions) DownloadPoolNamespaces() []string {
+	s.slotMu.Lock()
+	defer s.slotMu.Unlock()
+	names := make([]string, 0, len(s.downloadSlots))
+	for _, slot := range s.downloadSlots {
+		names = append(names, slot.ns)
+	}
+	return names
+}
+
 func (s *Sessions) Control(ctx context.Context, k Kind, fn func(context.Context, TelegramEngine, string) error) error {
 	return s.control.Do(ctx, k, func(ctx context.Context) error { return fn(ctx, s.api, "control") })
 }
 
+func slotReady(slot *workSlot, now time.Time) bool {
+	return !slot.offlineUntil.After(now) && !slot.scheduler.BackoffUntil().After(now)
+}
+
+func slotReadyAt(slot *workSlot, now time.Time) time.Time {
+	at := slot.offlineUntil
+	if b := slot.scheduler.BackoffUntil(); b.After(at) {
+		at = b
+	}
+	if at.Before(now) {
+		return now
+	}
+	return at
+}
+
+func (s *Sessions) markSlotOffline(slot *workSlot, until time.Time) {
+	s.slotMu.Lock()
+	defer s.slotMu.Unlock()
+	if until.After(slot.offlineUntil) {
+		slot.offlineUntil = until
+	}
+}
+
+// pickSlot 优先主账号；主账号处于限流或离线冷却时使用备用账号。
+// tried 用于一次调用内不重复尝试同一槽位。
+func (s *Sessions) pickSlot(slots []*workSlot, tried map[*workSlot]bool) *workSlot {
+	now := time.Now()
+	s.slotMu.Lock()
+	defer s.slotMu.Unlock()
+	for _, slot := range slots {
+		if slot.primary && !tried[slot] && slotReady(slot, now) {
+			return slot
+		}
+	}
+	for _, slot := range slots {
+		if !slot.primary && !tried[slot] && slotReady(slot, now) {
+			return slot
+		}
+	}
+	var best *workSlot
+	var bestAt time.Time
+	for _, slot := range slots {
+		if tried[slot] {
+			continue
+		}
+		at := slotReadyAt(slot, now)
+		if best == nil || at.Before(bestAt) {
+			best, bestAt = slot, at
+		}
+	}
+	return best
+}
+
 func (s *Sessions) Export(ctx context.Context, k Kind, r ExportRequest) (v ExportResult, err error) {
-	err = s.Control(ctx, k, func(c context.Context, api TelegramEngine, ns string) error {
-		var e error
-		v, e = api.ExportMessages(c, ns, r)
-		return e
-	})
-	return
+	s.slotMu.Lock()
+	slots := append([]*workSlot(nil), s.exportSlots...)
+	s.slotMu.Unlock()
+	tried := make(map[*workSlot]bool)
+	var lastErr error
+	for len(tried) < len(slots) {
+		slot := s.pickSlot(slots, tried)
+		if slot == nil {
+			break
+		}
+		tried[slot] = true
+		var result ExportResult
+		err = slot.scheduler.Do(ctx, k, func(c context.Context) error {
+			var e error
+			result, e = s.api.ExportMessages(c, slot.ns, r)
+			return e
+		})
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		var flood *FloodWaitError
+		switch {
+		case errors.Is(err, ErrOffline), errors.Is(err, ErrAccountMismatch):
+			s.markSlotOffline(slot, time.Now().Add(30*time.Second))
+			if slot.primary {
+				return ExportResult{}, err
+			}
+		case errors.As(err, &flood):
+			// 调度器已记录冷却时间；继续尝试其他槽位。
+		default:
+			if slot.primary {
+				return ExportResult{}, err
+			}
+		}
+	}
+	if lastErr == nil {
+		lastErr = ErrOffline
+	}
+	return ExportResult{}, lastErr
 }
 
 func (s *Sessions) DownloadBatch(ctx context.Context, r DownloadBatchRequest, progress func(TaskProgress)) (v DownloadBatchResult, err error) {
@@ -214,12 +379,40 @@ func (s *Sessions) DownloadBatch(ctx context.Context, r DownloadBatchRequest, pr
 			return v, ErrAccountMismatch
 		}
 	}
-	err = s.download.Do(ctx, Download, func(c context.Context) error {
-		var e error
-		v, e = s.api.DownloadBatch(c, s.downloadNS, r, progress)
-		return e
-	})
-	return
+	s.slotMu.Lock()
+	slots := append([]*workSlot(nil), s.downloadSlots...)
+	s.slotMu.Unlock()
+	tried := make(map[*workSlot]bool)
+	var lastErr error
+	for len(tried) < len(slots) {
+		slot := s.pickSlot(slots, tried)
+		if slot == nil {
+			break
+		}
+		tried[slot] = true
+		var result DownloadBatchResult
+		err = slot.scheduler.Do(ctx, Download, func(c context.Context) error {
+			var e error
+			result, e = s.api.DownloadBatch(c, slot.ns, r, progress)
+			return e
+		})
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		if slot.primary {
+			return result, err
+		}
+		if errors.Is(err, ErrOffline) || errors.Is(err, ErrAccountMismatch) {
+			s.markSlotOffline(slot, time.Now().Add(2*time.Minute))
+			continue
+		}
+		return result, err
+	}
+	if lastErr == nil {
+		lastErr = ErrOffline
+	}
+	return DownloadBatchResult{}, lastErr
 }
 
 // StartLogin 返回交互句柄后仍持有该会话的槽位，直至登录进程结束。

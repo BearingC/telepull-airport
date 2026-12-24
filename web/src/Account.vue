@@ -185,6 +185,10 @@ async function logout(namespace: 'control' | 'download') {
   </div>
   <ProxyForm v-if="step === 1" wizard @next="step = 2" />
   <template v-else-if="telegram">
+    <div v-if="!wizard" class="notice">
+      <span>需要使用多个 Telegram 账号轮换扫描/下载？请前往账号池管理备用账号；这里继续管理主账号和双通道。</span>
+      <RouterLink class="button push" to="/telegram-accounts">打开 Telegram 账号池</RouterLink>
+    </div>
     <!-- 已登录主账号画像卡片 -->
     <div v-if="telegram.online" class="profile-card stack">
       <div class="row split" style="flex-wrap:wrap;gap:12px">

@@ -14,7 +14,12 @@ var ErrAccountMismatch = errors.New("Telegram 账号与绑定不一致")
 
 // NewBoundSessions 在首次登录后建立绑定，换号不会覆盖原账号。登录变更后重新建立会话组。
 func NewBoundSessions(ctx context.Context, api TelegramEngine, dual bool, db *store.Store) (*Sessions, error) {
-	s, probe := NewSessions(ctx, api, dual)
+	return NewBoundSessionsWithPool(ctx, api, dual, db, nil)
+}
+
+// NewBoundSessionsWithPool 在保持主账号绑定的同时探测额外下载/导出账号。
+func NewBoundSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, db *store.Store, pool []DownloadPoolAccount) (*Sessions, error) {
+	s, probe := NewSessionsWithPool(ctx, api, dual, pool)
 	if probe != nil && !errors.Is(probe, ErrOffline) && !errors.Is(probe, ErrAccountMismatch) {
 		return nil, probe
 	}

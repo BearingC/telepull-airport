@@ -143,6 +143,7 @@ func (s *Server) bindAsync() {
 	}
 	s.mu.Lock()
 	dual := s.dual
+	pool := s.downloadPoolAccountsLocked()
 	hasFlow := s.flow != nil
 	if hasFlow {
 		s.mu.Unlock()
@@ -152,7 +153,7 @@ func (s *Server) bindAsync() {
 	s.bindCancel = cancel
 	s.mu.Unlock()
 	defer cancel()
-	group, e := engine.NewBoundSessions(probeCtx, s.api, dual, s.db)
+	group, e := engine.NewBoundSessionsWithPool(probeCtx, s.api, dual, s.db, pool)
 	if s.ctx.Err() != nil || errors.Is(probeCtx.Err(), context.Canceled) {
 		s.mu.Lock()
 		s.bindCancel = nil
@@ -173,7 +174,7 @@ func (s *Server) bindAsync() {
 	defer s.mu.Unlock()
 	s.bindCancel = nil
 	// 如果探测期间用户已进入登录流程、切换了双会话设置或已有新会话，丢弃陈旧探测结果。
-	if s.flow != nil || s.sessions != nil || s.dual != dual {
+	if s.flow != nil || s.sessions != nil || s.dual != dual || !sameDownloadPool(pool, s.downloadPoolAccountsLocked()) {
 		return
 	}
 	s.applyBound(group, e, dlOnline)
@@ -187,7 +188,7 @@ func (s *Server) bind() error {
 	if !s.hasTDLSession("control") {
 		return s.applyBound(nil, engine.ErrOffline, false)
 	}
-	group, e := engine.NewBoundSessions(s.ctx, s.api, s.dual, s.db)
+	group, e := engine.NewBoundSessionsWithPool(s.ctx, s.api, s.dual, s.db, s.downloadPoolAccountsLocked())
 	dlOnline := s.dual && e == nil
 	if group != nil && !s.dual && s.hasTDLSession("download") {
 		account, err := s.api.ProbeAuth(s.ctx, "download")

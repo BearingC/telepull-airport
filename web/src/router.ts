@@ -1,11 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { ArrowDownToLine, FileText, Globe, History, LayoutDashboard, Radio, Settings2 } from 'lucide-vue-next'
+import { ArrowDownToLine, CircleUserRound, FileText, Globe, History, LayoutDashboard, Radio, Settings2 } from 'lucide-vue-next'
 import { appBase } from './api'
 import Dashboard from './Dashboard.vue'
 import Queue from './Queue.vue'
 import Sources from './Sources.vue'
 import Scans from './Scans.vue'
 import Settings from './Settings.vue'
+import TelegramAccounts from './TelegramAccounts.vue'
 import ProxyPanel from './ProxyPanel.vue'
 import Logs from './Logs.vue'
 
@@ -15,6 +16,7 @@ export const navigation = [
   { path:'/sources', name:'订阅源', icon:Radio, component:Sources },
   { path:'/scans', name:'历史扫描', icon:History, component:Scans },
   { path:'/settings', name:'系统设置', icon:Settings2, component:Settings },
+  { path:'/telegram-accounts', name:'Telegram 账号池', icon:CircleUserRound, component:TelegramAccounts },
   { path:'/proxy', name:'代理面板', icon:Globe, component:ProxyPanel },
   { path:'/logs', name:'运行日志', icon:FileText, component:Logs },
 ]

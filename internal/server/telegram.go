@@ -110,6 +110,7 @@ func (s *Server) registerTelegram(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/telegram/dual-session", s.changeSession)
 	m.HandleFunc("GET /api/telegram/dialogs", s.dialogs)
 	m.HandleFunc("POST /api/telegram/dialogs/refresh", s.dialogs)
+	s.registerTelegramAccounts(m)
 }
 
 func (s *Server) telegramStatus() M {
