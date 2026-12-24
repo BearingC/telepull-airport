@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "tg-fnos-dl.main": {
+      "title": "TG 视频下载器",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/tg-fnos-dl",
+      "gatewaySocket": "app.sock",
+      "url": "/app/tg-fnos-dl/",
+      "allUsers": false,
+      "control": { "accessPerm": "readonly" }
+    }
+  }
+}

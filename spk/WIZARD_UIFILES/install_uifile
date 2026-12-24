@@ -1,0 +1,69 @@
+[
+  {
+    "step_title": "初始化 TG 视频下载器（机场订阅增强版）",
+    "items": [
+      {
+        "type": "password",
+        "desc": "设置 Web 管理台初始管理员密码（必填，1~72 字节，首次启动后自动销毁安装明文）",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "初始管理员密码",
+            "defaultValue": "",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 1,
+              "maxLength": 72
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "默认下载共享文件夹名称（不存在时群晖将自动创建并授予 sc-tg-syno-dl 读写权限；后续可在控制面板授权 video 等其他共享目录）",
+        "subitems": [
+          {
+            "key": "wizard_download_share",
+            "desc": "默认共享文件夹",
+            "defaultValue": "tg-downloads",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/",
+                "errorText": "仅限字母、数字、点、下划线或连字符（1~32 位，以字母或数字开头）"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "机场订阅链接（可选，填 Clash Verge / Clash Meta 能用的订阅地址）。填写后本包内置的 mihomo 会自动启动，下载器自动改用本机 127.0.0.1:17890 代理；与下方“手动代理地址”二选一，不要同时填写",
+        "subitems": [
+          {
+            "key": "wizard_subscription_url",
+            "desc": "机场订阅链接（可选）",
+            "defaultValue": "",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "手动代理地址（可选，如 socks5://192.168.1.10:1080；直连留空；带账号密码的代理请安装后在 Web 管理台设置）。已填写机场订阅链接时请留空",
+        "subitems": [
+          {
+            "key": "wizard_proxy_url",
+            "desc": "手动代理地址（可选）",
+            "defaultValue": "",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

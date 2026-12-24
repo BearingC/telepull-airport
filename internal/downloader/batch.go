@@ -1,0 +1,291 @@
+// Package downloader 执行有界微批次、可信完成校验和断电安全发布。
+package downloader
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/tg-fnos-dl/tg-fnos-dl/internal/engine"
+	"github.com/tg-fnos-dl/tg-fnos-dl/internal/media"
+	"github.com/tg-fnos-dl/tg-fnos-dl/internal/ruleengine"
+	"github.com/tg-fnos-dl/tg-fnos-dl/internal/store"
+)
+
+type Downloader struct {
+	DB                         *store.Store
+	Sessions                   *engine.Sessions
+	Roots                      []string
+	Assets                     *media.Generator
+	Categories                 ruleengine.CategoryConfig
+	GlobalRouting              ruleengine.RoutingConfig
+	Limit, Threads, MaxRetries int
+	MaxStallRetries            int
+	LargeFileBytes             int64
+	Reserve                    uint64
+	CheckInterval              time.Duration
+	StallTimeout               time.Duration
+	Hooks                      Hooks
+	OnError                    func(error)
+	OnTaskCompleted            func(store.Task, store.Source)
+	OnTaskFailed               func(store.Task, string)
+	tmp                        string
+	rate                       float64
+	run                        sync.Mutex
+	mu                         sync.Mutex
+	paused                     atomic.Bool
+	gracefulPause              atomic.Bool
+	active                     int64
+	abort                      context.CancelFunc
+}
+
+func (d *Downloader) Paused() bool { return d.paused.Load() }
+
+func (d *Downloader) ActiveBatchID() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.active
+}
+
+func (d *Downloader) PausingAfterCurrent() bool {
+	return d.paused.Load() && d.gracefulPause.Load() && d.ActiveBatchID() > 0
+}
+
+// SetPaused 控制全局下载调度启停；immediate 为 true 时立即中断当前下载批次，为 false 时允许当前在途批次自然完成。
+func (d *Downloader) SetPaused(paused, immediate bool) {
+	d.mu.Lock()
+	d.paused.Store(paused)
+	if !paused {
+		d.gracefulPause.Store(false)
+	} else {
+		d.gracefulPause.Store(!immediate)
+	}
+	if paused && immediate && d.abort != nil {
+		d.abort()
+	}
+	d.mu.Unlock()
+}
+
+func New(db *store.Store, s *engine.Sessions, pkgVar string, roots []string) *Downloader {
+	return &Downloader{
+		DB:              db,
+		Sessions:        s,
+		Roots:           roots,
+		Assets:          media.New(db, ""),
+		tmp:             filepath.Join(pkgVar, "tmp"),
+		Limit:           2,
+		Threads:         4,
+		MaxRetries:      3,
+		MaxStallRetries: 2,
+		LargeFileBytes:  300 << 20,
+		Reserve:         2 << 30,
+		CheckInterval:   15 * time.Second,
+		StallTimeout:    90 * time.Second,
+		rate:            2 << 20,
+	}
+}
+
+func tempPath(dir string, a store.Task) string {
+	_, id, _ := engine.ParsePeerKey(a.PeerKey)
+	return filepath.Join(dir, fmt.Sprintf("%d_%d", id, a.MsgID))
+}
+
+func (d *Downloader) batchDir(id int64) string {
+	return filepath.Join(d.tmp, fmt.Sprintf("batch_%d", id))
+}
+
+type entry struct {
+	ID   int64  `json:"id"`
+	Type string `json:"type"`
+	File string `json:"file"`
+}
+
+type manifest struct {
+	ID       int64   `json:"id"`
+	Messages []entry `json:"messages"`
+}
+
+func manifests(items []engine.DownloadItem) []manifest {
+	var out []manifest
+	index := map[string]int{}
+	for _, v := range items {
+		a := v.Task
+		i, ok := index[a.PeerKey]
+		if !ok {
+			_, raw, _ := engine.ParsePeerKey(a.PeerKey)
+			i = len(out)
+			index[a.PeerKey] = i
+			out = append(out, manifest{ID: raw})
+		}
+		name := a.FileName
+		if name == "" {
+			name = "video.mp4"
+		}
+		out[i].Messages = append(out[i].Messages, entry{a.MsgID, "message", name})
+	}
+	return out
+}
+
+func (d *Downloader) selectItems(ctx context.Context) ([]engine.DownloadItem, error) {
+	if d.Limit < 1 || d.Threads < 1 || d.CheckInterval <= 0 {
+		return nil, errors.New("下载参数无效")
+	}
+	if e := os.MkdirAll(d.tmp, 0700); e != nil {
+		return nil, e
+	}
+	source, e := d.volume(d.tmp)
+	if e != nil {
+		return nil, e
+	}
+	limit := max(d.Limit*2, 4)
+	tasks, e := d.DB.Tasks("pending", limit*4)
+	if e != nil {
+		return nil, e
+	}
+	required := map[uint64]uint64{}
+	seen := map[int64]string{}
+	var items []engine.DownloadItem
+	for _, a := range tasks {
+		_, raw, e := engine.ParsePeerKey(a.PeerKey)
+		if e != nil {
+			return nil, e
+		}
+		if seen[raw] != "" && seen[raw] != a.PeerKey {
+			continue
+		}
+		if n := len(items); n > 0 && (n == limit || items[0].Task.AccountID != a.AccountID || (d.LargeFileBytes > 0 && a.FileSize >= d.LargeFileBytes) || (float64(required[source.ID])+float64(a.FileSize))/d.rate > 600) {
+			break
+		}
+		s, e := d.DB.Source(a.SourceID)
+		if e != nil {
+			return nil, e
+		}
+		v, e := d.taskTarget(ctx, a, s)
+		reason := ""
+		n := uint64(a.FileSize)
+		switch {
+		case d.Sessions.UserID() != a.AccountID:
+			reason = "account_mismatch"
+		case e != nil:
+			reason = "storage_unavailable"
+		case len(items) == 0 && (!d.enough(source, n) || !d.enough(v, n)):
+			reason = "disk_low"
+		}
+		if reason != "" {
+			if e = d.DB.Write(ctx, func(tx *store.Tx) error { return tx.Pause(a.Fence(), reason) }); e != nil {
+				return nil, e
+			}
+			continue
+		}
+		if !d.enough(source, required[source.ID]+n) || !d.enough(v, required[v.ID]+n) {
+			break
+		}
+		required[source.ID] += n
+		if v.ID != source.ID {
+			required[v.ID] += n
+		}
+		seen[raw] = a.PeerKey
+		items = append(items, engine.DownloadItem{Task: a})
+		if d.LargeFileBytes > 0 && a.FileSize >= d.LargeFileBytes {
+			break
+		}
+	}
+	return items, nil
+}
+
+func (d *Downloader) claim(ctx context.Context) (engine.DownloadBatchRequest, error) {
+	r := engine.DownloadBatchRequest{Limit: d.Limit, Threads: d.Threads}
+	items, e := d.selectItems(ctx)
+	if e != nil || len(items) == 0 {
+		return r, e
+	}
+	b := store.Batch{Namespace: d.Sessions.DownloadNamespace(), Status: "running"}
+	docs := manifests(items)
+	e = d.DB.Write(ctx, func(tx *store.Tx) error {
+		if e := tx.SaveBatch(&b); e != nil {
+			return e
+		}
+		b.BatchDir = d.batchDir(b.ID)
+		r.Dir = b.BatchDir
+		var ids []int64
+		for i, v := range items {
+			if _, e := tx.StartTask(v.Task.ID, b.ID); e != nil {
+				return e
+			}
+			a, e := tx.Task(v.Task.ID)
+			if e != nil {
+				return e
+			}
+			items[i] = engine.DownloadItem{Task: a, Path: tempPath(r.Dir, a)}
+			ids = append(ids, a.ID)
+		}
+		for i := range docs {
+			r.ManifestFiles = append(r.ManifestFiles, filepath.Join(r.Dir, fmt.Sprintf("chat_%d.json", i)))
+		}
+		files, _ := json.Marshal(r.ManifestFiles)
+		order, _ := json.Marshal(ids)
+		b.ManifestFilesJSON = string(files)
+		b.TaskIDsJSON = string(order)
+		return tx.SaveBatch(&b)
+	})
+	if e != nil {
+		return r, e
+	}
+	r.Items = items
+	if e = os.Mkdir(r.Dir, 0700); e == nil {
+		for i, doc := range docs {
+			data, err := json.Marshal(doc)
+			if err != nil {
+				e = err
+				break
+			}
+			if e = os.WriteFile(r.ManifestFiles[i], data, 0600); e != nil {
+				break
+			}
+		}
+	}
+	if e != nil {
+		return r, errors.Join(e, d.interruptClaim(context.WithoutCancel(ctx), r, e))
+	}
+	return r, nil
+}
+
+func (d *Downloader) interruptClaim(ctx context.Context, r engine.DownloadBatchRequest, cause error) error {
+	var b store.Batch
+	err := d.DB.Write(ctx, func(tx *store.Tx) error {
+		var e error
+		b, e = tx.Batch(r.Items[0].Task.Fence().BatchID)
+		if e != nil {
+			return e
+		}
+		b.Status = "abandoned"
+		if errors.Is(cause, context.Canceled) {
+			b.InterruptedReason = "paused"
+		}
+		for _, v := range r.Items {
+			switch {
+			case errors.Is(cause, syscall.ENOSPC):
+				e = tx.Pause(v.Task.Fence(), "disk_low")
+			case errors.Is(cause, context.Canceled):
+				e = tx.RequeueInterrupted(v.Task.Fence())
+			default:
+				e = tx.Requeue(v.Task.Fence())
+			}
+			if e != nil && !errors.Is(e, store.ErrStale) {
+				return e
+			}
+		}
+		return tx.SaveBatch(&b)
+	})
+	if err == nil && b.BatchDir != "" {
+		_ = d.cleanBatch(b)
+	}
+	return err
+}

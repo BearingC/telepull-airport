@@ -1,0 +1,32 @@
+# Build artifacts
+/bin/
+/dist/
+/*.fpk
+/*.spk
+/tg-fnos-dl
+/tg-fnos-dl.exe
+/fpk/app/bin/tg-fnos-dl
+/fpk/app/bin/tdl
+
+# Frontend
+/web/node_modules/
+/web/dist/
+/internal/server/webdist/*
+!/internal/server/webdist/.gitkeep
+
+# Local runtime / test data
+/.localdata/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.env
+.DS_Store
+Thumbs.db
+
+# Local subscription credentials (never commit)
+wormhole-proxy.txt
+wormhole-subscription.txt
+airport.yaml
+proxy_subscription
+

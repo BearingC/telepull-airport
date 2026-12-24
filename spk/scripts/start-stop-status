@@ -1,0 +1,394 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+unset wizard_admin_password wizard_proxy_url
+
+pkgdest="${SYNOPKG_PKGDEST:-/var/packages/tg-syno-dl/target}"
+pkgvar="${SYNOPKG_PKGVAR:-/var/packages/tg-syno-dl/var}"
+[[ $pkgvar == /* && $pkgvar != / && $pkgdest == /* ]] || exit 1
+
+fail() {
+    printf '%s\n' "$1" > "${SYNOPKG_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+}
+
+mkdir -p -m 0700 -- "$pkgvar/state"
+state="$(realpath -e -- "$pkgvar/state")"
+pidfile="$state/app.pid"
+bin="$(realpath -m -- "$pkgdest/bin/tg-fnos-dl")"
+tdl_bin="$(realpath -m -- "$pkgdest/bin/tdl")"
+proxy_bin="$(realpath -m -- "$pkgdest/bin/mihomo")"
+proxy_port=17890
+proxy_pidfile="$state/mihomo.pid"
+proxy_dir="$state/mihomo"
+proxy_conf="$proxy_dir/config.yaml"
+proxy_log="$state/logs/mihomo.log"
+
+matches() {
+    local exe action
+    [[ $1 =~ ^[1-9][0-9]*$ && $1 != 1 && -r /proc/$1/cmdline ]] || return 1
+    {
+        IFS= read -r -d '' exe && IFS= read -r -d '' action &&
+            [[ ( $exe == "$bin" || $exe == "$pkgdest/bin/tg-fnos-dl" ) && $action == serve ]]
+    } 2>/dev/null < "/proc/$1/cmdline"
+}
+
+running() {
+    [[ -f $pidfile ]] && pid=$(<"$pidfile") && matches "$pid"
+}
+
+log_proxy() {
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$proxy_log" 2>/dev/null || true
+}
+
+proxy_matches() {
+    local p=$1 exe
+    [[ $p =~ ^[1-9][0-9]*$ && $p != 1 ]] || return 1
+    exe="$(readlink -f "/proc/$p/exe" 2>/dev/null)" || return 1
+    [[ $exe == "$proxy_bin" || $exe == "$pkgdest/bin/mihomo" ]]
+}
+
+proxy_running() {
+    local p
+    [[ -f $proxy_pidfile ]] && p=$(<"$proxy_pidfile") && proxy_matches "$p"
+}
+
+proxy_port_ready() {
+    (exec 3<>"/dev/tcp/127.0.0.1/$proxy_port") 2>/dev/null || return 1
+    return 0
+}
+
+validate_subscription() {
+    local u=$1
+    [[ -n $u && ${#u} -le 2048 ]] || return 1
+    [[ $u =~ ^https?://[^[:space:]]+$ ]] || return 1
+    [[ $u != *\"* && $u != *\\* && $u != *[[:cntrl:]]* ]] || return 1
+    return 0
+}
+
+trim_text() {
+    local s=$1
+    s="${s#$'\xEF\xBB\xBF'}"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
+}
+
+read_sub_file() {
+    local file=$1 line n=0
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        (( n <= 10 )) || break
+        line="${line//$'\r'/}"
+        line="$(trim_text "$line")"
+        [[ -z $line || $line == \#* ]] && continue
+        printf '%s' "$line"
+        return 0
+    done < "$file"
+    return 0
+}
+
+find_subscription() {
+    local share_paths=$1 url="" share path line def_share="tg-downloads"
+    if [[ -f "$state/default_share" && ! -L "$state/default_share" ]]; then
+        IFS= read -r def_share < "$state/default_share" || true
+        def_share="${def_share//$'\r'/}"
+        def_share="$(trim_text "$def_share")"
+        [[ -n $def_share ]] || def_share="tg-downloads"
+    fi
+    local IFS=':'
+    for share in $share_paths; do
+        [[ ${share##*/} == "$def_share" ]] || continue
+        for path in "$share/wormhole-proxy.txt" "$share/wormhole-subscription.txt"; do
+            [[ -f $path && ! -L $path && -r $path ]] || continue
+            line="$(read_sub_file "$path")"
+            if validate_subscription "$line"; then
+                url=$line
+                break 2
+            fi
+            [[ -n $line ]] && log_proxy "共享文件夹中的订阅配置无效：$path"
+        done
+    done
+    if [[ -z $url && -f "$state/proxy_subscription" && ! -L "$state/proxy_subscription" ]]; then
+        line="$(read_sub_file "$state/proxy_subscription")"
+        if validate_subscription "$line"; then
+            url=$line
+        else
+            log_proxy "state/proxy_subscription 格式无效"
+        fi
+    fi
+    printf '%s' "$url"
+    return 0
+}
+
+start_proxy() {
+    local share_paths=$1 url pid tmp i
+    url="$(find_subscription "$share_paths")"
+    if [[ -z $url ]]; then
+        log_proxy "未配置机场订阅链接，跳过内置代理启动"
+        return 0
+    fi
+    if [[ ! -x $proxy_bin ]]; then
+        log_proxy "缺少内置代理可执行文件：$proxy_bin"
+        return 0
+    fi
+    if proxy_running; then
+        return 0
+    fi
+
+    mkdir -p -m 0700 -- "$proxy_dir" || return 0
+    tmp="$proxy_dir/.config.$$"
+    {
+        cat <<'YAML'
+mixed-port: 17890
+allow-lan: false
+bind-address: 127.0.0.1
+mode: rule
+log-level: warning
+ipv6: false
+tcp-concurrent: true
+geodata-mode: false
+geo-auto-update: false
+
+proxy-providers:
+  wormhole-airport:
+    type: http
+YAML
+        printf '    url: "%s"\n' "$url"
+        cat <<'YAML'
+    path: ./airport.yaml
+    interval: 3600
+    proxy: DIRECT
+    header:
+      User-Agent:
+        - "clash-verge/v2.5.3"
+    health-check:
+      enable: true
+      url: "https://www.gstatic.com/generate_204"
+      interval: 300
+      timeout: 5000
+      lazy: true
+
+proxy-groups:
+  - name: "PROXY"
+    type: url-test
+    use:
+      - wormhole-airport
+    url: "https://www.gstatic.com/generate_204"
+    interval: 300
+    tolerance: 50
+
+rules:
+  - MATCH,PROXY
+YAML
+    } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+    chmod 0600 "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$proxy_conf" || return 0
+
+    setsid "$proxy_bin" -d "$proxy_dir" -f "$proxy_conf" >> "$proxy_log" 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$proxy_pidfile" || {
+        kill -TERM "$pid" 2>/dev/null || true
+        return 0
+    }
+    chmod 0600 "$proxy_pidfile" 2>/dev/null || true
+
+    for ((i=0; i<20; i++)); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f -- "$proxy_pidfile"
+            log_proxy "内置 mihomo 启动失败，请查看日志：$proxy_log"
+            return 0
+        fi
+        if proxy_port_ready; then
+            log_proxy "内置 mihomo 已启动，本机代理 socks5://127.0.0.1:$proxy_port"
+            return 0
+        fi
+        sleep 0.25
+    done
+    log_proxy "内置 mihomo 已启动，但端口 $proxy_port 暂未就绪，请查看日志"
+    return 0
+}
+
+stop_proxy() {
+    local p i
+    if [[ -f $proxy_pidfile ]]; then
+        p=$(<"$proxy_pidfile")
+        if proxy_matches "$p"; then
+            kill -TERM "$p" 2>/dev/null || true
+            for ((i=0; i<15; i++)); do
+                proxy_matches "$p" || break
+                sleep 0.2
+            done
+            if proxy_matches "$p"; then
+                kill -KILL "$p" 2>/dev/null || true
+            fi
+        fi
+        rm -f -- "$proxy_pidfile"
+    fi
+    return 0
+}
+
+load_service_env() {
+    SERVICE_PORT="18880"
+    EXTRA_SHARE_PATHS=""
+    local envfile="$state/service.env" line key val
+    [[ -f $envfile && ! -L $envfile ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        line="${line%%#*}"
+        [[ $line =~ ^[[:space:]]*([A-Z_]+)[[:space:]]*=[[:space:]]*(.*)[[:space:]]*$ ]] || continue
+        key="${BASH_REMATCH[1]}"
+        val="${BASH_REMATCH[2]}"
+        val="${val#\"}"
+        val="${val%\"}"
+        val="${val#\'}"
+        val="${val%\'}"
+        case $key in
+            SERVICE_PORT)
+                [[ $val =~ ^[0-9]{1,5}$ ]] && (( 10#$val > 0 && 10#$val <= 65535 )) && SERVICE_PORT="$val"
+                ;;
+            EXTRA_SHARE_PATHS)
+                EXTRA_SHARE_PATHS="$val"
+                ;;
+        esac
+    done < "$envfile"
+}
+
+discover_shares() {
+    local def_share="tg-downloads"
+    if [[ -f "$state/default_share" && ! -L "$state/default_share" ]]; then
+        IFS= read -r def_share < "$state/default_share" || true
+        def_share="${def_share//$'\r'/}"
+        [[ -n $def_share ]] || def_share="tg-downloads"
+    fi
+
+    local -a found=()
+    local -A seen=()
+    add_share() {
+        local candidate=$1 real
+        [[ -n $candidate && -d $candidate && ! -L $candidate && -r $candidate && -w $candidate && -x $candidate ]] || return 0
+        real="$(realpath -e -- "$candidate" 2>/dev/null)" || return 0
+        [[ $real != / && -z ${seen[$real]:-} ]] || return 0
+        seen[$real]=1
+        found+=("$real")
+    }
+
+    shopt -s nullglob
+    local vroot="${SYNO_VOLUME_ROOT:-}" vol dir base
+    for vol in "$vroot"/volume[0-9]* "$vroot"/volumeUSB[0-9]* "$vroot"/volumeSATA[0-9]*; do
+        [[ -d $vol ]] || continue
+        add_share "$vol/$def_share"
+    done
+
+    for vol in "$vroot"/volume[0-9]* "$vroot"/volumeUSB[0-9]* "$vroot"/volumeSATA[0-9]*; do
+        [[ -d $vol ]] || continue
+        for dir in "$vol"/*; do
+            [[ -d $dir && ! -L $dir ]] || continue
+            base="${dir##*/}"
+            case ${base,,} in
+                .*|'@'*|'#'*|"lost+found"|aquota.*|synoquota.db|homes|home)
+                    continue
+                    ;;
+            esac
+            add_share "$dir"
+        done
+    done
+    shopt -u nullglob
+
+    if [[ -n ${EXTRA_SHARE_PATHS:-} ]]; then
+        local IFS=':' extra
+        for extra in $EXTRA_SHARE_PATHS; do
+            add_share "$extra"
+        done
+    fi
+
+    local joined="" p
+    for p in "${found[@]}"; do
+        joined="${joined:+$joined:}$p"
+    done
+    printf '%s' "$joined"
+}
+
+health_ok() {
+    local url="http://127.0.0.1:$1/api/health"
+    if command -v curl >/dev/null 2>&1; then
+        curl --noproxy '*' -fs --max-time 1 "$url" >/dev/null 2>&1
+    elif command -v wget >/dev/null 2>&1; then
+        wget --no-proxy -q -T 1 -O /dev/null "$url" >/dev/null 2>&1
+    else
+        return 0
+    fi
+}
+
+stop() {
+    if [[ -f $pidfile ]] && pid=$(<"$pidfile") && matches "$pid"; then
+        kill -TERM "$pid" 2>/dev/null || ! matches "$pid" || fail '无法停止 TG 视频下载器服务'
+        for ((i=0; i<15; i++)); do
+            matches "$pid" || break
+            sleep 1
+        done
+        if matches "$pid"; then
+            kill -KILL -- "-$pid" 2>/dev/null || ! matches "$pid" || fail '无法终止服务进程组'
+        fi
+    fi
+    rm -f -- "$pidfile"
+    stop_proxy
+}
+
+start() {
+    if running; then return 0; fi
+    stop
+    mkdir -p -m 0700 -- "$state"/{db,tdl_home,tmp,logs}
+    load_service_env
+    local share_paths
+    share_paths="$(discover_shares)"
+
+    export APP_ENV=production
+    export SYNO_ACL_TOLERANT=1
+    export TRIM_PKGVAR="$state"
+    export TDL_BIN="$tdl_bin"
+    export TRIM_SERVICE_PORT="$SERVICE_PORT"
+    export TRIM_DATA_SHARE_PATHS="$share_paths"
+    unset TRIM_GATEWAY_SOCKET TRIM_GATEWAY_PREFIX
+
+    [[ -x $bin && -x $TDL_BIN ]] || fail '主程序或 tdl 缺少可执行权限'
+
+    start_proxy "$share_paths"
+
+    setsid "$bin" serve 9>&- </dev/null >/dev/null 2>>"$state/logs/stderr.log" &
+    pid=$!
+    printf '%s\n' "$pid" > "$pidfile" || { kill -TERM "$pid" 2>/dev/null || true; exit 1; }
+    chmod 0600 "$pidfile" 2>/dev/null || true
+
+    for ((i=0; i<60; i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        if matches "$pid" && health_ok "$TRIM_SERVICE_PORT" && matches "$pid"; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    stop
+    fail "服务启动失败，请检查端口 $TRIM_SERVICE_PORT 是否被占用，或查看日志 $state/logs/app.log"
+}
+
+case ${1:-} in
+    status)
+        running || exit 3
+        ;;
+    log)
+        printf '%s\n' "$state/logs/app.log"
+        ;;
+    start|stop)
+        exec 9>"$state/app.lock"
+        flock -x 9
+        "$1"
+        ;;
+    restart)
+        exec 9>"$state/app.lock"
+        flock -x 9
+        stop
+        start
+        ;;
+    *)
+        exit 1
+        ;;
+esac
