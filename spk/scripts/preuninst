@@ -2,6 +2,8 @@
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -x "$dir/start-stop-status" ]]; then
+    # 先释放可能仍被旧 mihomo/旧主程序继承的 app.lock，再走正常停用流程。
+    "$dir/start-stop-status" force-stop || true
     "$dir/start-stop-status" stop || true
 fi
 exit 0

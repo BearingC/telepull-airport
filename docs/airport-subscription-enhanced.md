@@ -5,7 +5,7 @@
 ## 下载与适用系统
 
 - 适用：群晖 DSM 7.0 / 7.1 / 7.2 及以上，`x86_64`（Intel / AMD）。
-- Release 提供 `tg-syno-dl-2.0.0-0004-airport-x86_64.zip` 和 `tg-syno-dl-2.0.0-x86_64.spk`；套件版本 `2.0.0-0004`。
+- Release 提供 `tg-syno-dl-2.0.0-0005-airport-x86_64.zip` 和 `tg-syno-dl-2.0.0-x86_64.spk`；套件版本 `2.0.0-0005`。
 - 源码支持构建 `x86_64` 与 `arm64`，但当前 Release 只提供 `x86_64`。
 
 ## 全新安装
@@ -50,15 +50,16 @@ tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log
 - 订阅域名可能较慢或被限流。管理台会显示拉取失败信息，可在订阅卡片点击“更新节点”重试；如果日志中出现 `TLS handshake timeout` 或 `context deadline exceeded`，等待后重试，或改用机场提供的备用/不同域名订阅地址。
 - 管理台测试失败时，先确认代理设置为 SOCKS5 `127.0.0.1:17890`，并查看管理台订阅卡片与 `app.log`、`mihomo.log`。
 - 面板控制密钥保存在 `state/mihomo/secret`（0600）；应用内嵌代理会通过自身登录会话反向代理访问控制接口，不直接暴露给局域网。
+- 旧版停用/卸载卡在“正在卸载…”：2.0.0-0002/0003/0004 的 mihomo 可能继承了 `start-stop-status` 的 `app.lock` 描述符 9。2.0.0-0005 已修复（mihomo 启动关闭 FD 9，`preuninst`/`preupgrade` 先 `force-stop`）。如果旧版已经卡住，先 SSH 结束 `state/app.pid` 和 `state/mihomo.pid` 对应的本套件进程，再升级到 0005；详见安装指南 8.5 节。
 
 ## 构建
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0004
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0005
 ```
 
 ```bash
-bash scripts/build-spk.sh --arch x86_64 --version 2.0.0 --build 0004
+bash scripts/build-spk.sh --arch x86_64 --version 2.0.0 --build 0005
 ```
 
 构建脚本会下载并校验 `mihomo-linux-amd64-compatible-v1.19.35.gz`（离线缓存目录为 `dist/mihomo-cache/v1.19.35/`），并检查 `bin/mihomo` 权限、第三方许可证（含 `metacubexd-LICENSE`）和 `upgrade_uifile`。

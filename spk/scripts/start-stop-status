@@ -213,7 +213,9 @@ YAML
         launch_conf="$proxy_conf"
     fi
 
-    setsid "$proxy_bin" -d "$proxy_dir" -f "$launch_conf" >> "$proxy_log" 2>&1 < /dev/null &
+    # 9 是 start/stop 阶段持有的 app.lock 锁描述符，子进程绝不能继承，
+    # 否则停用/卸载时重新获取该锁会一直等待自身。
+    setsid "$proxy_bin" -d "$proxy_dir" -f "$launch_conf" 9>&- >> "$proxy_log" 2>&1 < /dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$proxy_pidfile" || {
         kill -TERM "$pid" 2>/dev/null || true
@@ -404,6 +406,11 @@ case ${1:-} in
         ;;
     log)
         printf '%s\n' "$state/logs/app.log"
+        ;;
+    force-stop)
+        # 卸载/升级恢复入口：不先获取 app.lock，先结束仍持有该锁的旧子进程。
+        # 正常情况下仍由上面的 9>&- 保证子进程不继承锁。
+        stop
         ;;
     start|stop)
         exec 9>"$state/app.lock"

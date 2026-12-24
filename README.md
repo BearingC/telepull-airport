@@ -16,11 +16,12 @@
 
 请到本仓库的 **Releases** 下载：
 
-- `tg-syno-dl-2.0.0-0004-airport-x86_64.zip`：内含 SPK、安装与使用指南、安装说明和 SHA256。
-- 或单独下载 `tg-syno-dl-2.0.0-x86_64.spk`（套件版本 `2.0.0-0004`）。
+- `tg-syno-dl-2.0.0-0005-airport-x86_64.zip`：内含 SPK、安装与使用指南、安装说明和 SHA256。
+- 或单独下载 `tg-syno-dl-2.0.0-x86_64.spk`（套件版本 `2.0.0-0005`）。
 
 ### 主要改动
 
+- **本版修复（2.0.0-0005）**：内置 mihomo 启动时不再继承 `start-stop-status` 持有的 `app.lock` 文件描述符 9；旧版的 mihomo 可能长期持有该锁，导致停用/卸载卡在“正在卸载…”。升级/卸载脚本也会先以 `force-stop` 结束旧子进程。**如果当前旧版已经卡住，请先按使用指南 SSH 手动结束旧的 `app.pid` / `mihomo.pid` 进程，再安装 0005。**
 - 群晖安装向导和升级向导新增「机场订阅链接」字段。
 - 内置未修改的 `MetaCubeX/mihomo v1.19.35`（linux-amd64-compatible），由启动脚本在 `127.0.0.1:17890` 提供本机 SOCKS5/HTTP 代理。
 - 管理台「系统设置 → 网络与代理」新增 **机场订阅与地区切换**：可保存多个 Clash 订阅、查看流量与到期时间、手动更新节点、设为当前订阅；节点由内置 mihomo 按地区分组。
@@ -36,6 +37,7 @@
 - 订阅必须是 **Clash 格式**（Clash Verge / Clash Meta / mihomo 能导入的链接）。base64 节点列表不会被解析，请在机场后台选择“Clash 订阅 / Clash Meta”。
 - 订阅域名如果响应慢或被限流，首次拉取可能需要等待；管理台会显示失败原因，可在订阅卡片点击“更新节点”重试。日志在 `/var/packages/tg-syno-dl/var/state/logs/app.log` 和 `mihomo.log`。
 - 不要把 `wormhole-proxy.txt` 或订阅链接提交到本仓库；它等同于你的机场账号凭证。管理台中的订阅链接会加密保存在套件私有数据库。
+- 如果旧版卸载/升级卡在“正在卸载…”，通常是旧 mihomo 仍持有 `app.lock`。先执行指南“卸载/停用卡住”中的 SSH 命令结束旧的 `app.pid` 与 `mihomo.pid` 进程，再继续安装 0005；之后不会再发生。
 - 源码构建时 `scripts/build_spk.py` 会额外下载并校验 mihomo；详见下文构建章节。详细操作见 [机场订阅增强版说明](docs/airport-subscription-enhanced.md)。
 
 ## 工作方式
@@ -195,11 +197,11 @@ go run ./cmd/server serve
 在构建机准备 Python 3.9+、curl、Go 1.22+、Node.js 20+ 与 npm。首次运行 `npm --prefix web ci` 和 `go mod download`。本仓库为群晖分支，以下只说明 SPK 构建；上游其他平台的构建文件仍保留在仓库中，但不在本 README 展开。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Version 2.0.0 -Build 0004
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Version 2.0.0 -Build 0005
 ```
 
 ```bash
-bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0004
+bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0005
 ```
 
 - `-Arch all` 生成 x86_64 和 arm64 两个 SPK；当前 Release 只提供 x86_64。

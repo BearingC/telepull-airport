@@ -277,6 +277,14 @@ SERVICE_PORT=18881
 
 ### 8.5 常见问题速查
 
+- **停用/卸载卡在“正在卸载…”，或升级一直不返回？**
+  - 原因：2.0.0-0002/0003/0004 的内置 mihomo 启动时继承了 `start-stop-status` 持有的 `app.lock` 文件描述符 9；停用或卸载时再次获取该锁会一直等待。2.0.0-0005 已修复：mihomo 启动时关闭 FD 9，`preuninst` / `preupgrade` 也会先执行 `force-stop` 结束旧子进程。
+  - 如果当前卡住的是旧版，请在 SSH 中结束本套件留下的旧进程（仅影响本套件）：
+    ```bash
+    sudo sh -c 'for f in /var/packages/tg-syno-dl/var/state/app.pid /var/packages/tg-syno-dl/var/state/mihomo.pid; do p=$(cat "$f" 2>/dev/null); [ -n "$p" ] && kill "$p" 2>/dev/null; done'
+    ```
+    若进程仍未结束，可再用 `sudo kill -9 <pid>`；确认 `ps w | grep -E 'tg-fnos-dl|mihomo'` 已没有本套件进程后，重新安装或卸载。不要同时点多个卸载/升级任务。
+  - 升级到 0005 后，正常停用/卸载不会再受该锁影响。
 - **管理台「浏览目录」里看不到我新建或已有的共享文件夹？**
   - 请确认已在 **「控制面板 → 共享文件夹 → 编辑 → 权限 → 左上角切换为『系统内部帐号』」** 中给 `sc-tg-syno-dl` 勾选了 **「可读写」**，并且授权后在套件中心 **重启（停用再启用）** 了一次本套件。
 - **通过域名 HTTPS 打开后提示连接断开或扫码二维码刷不出？**
@@ -307,14 +315,14 @@ SERVICE_PORT=18881
 powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all
 
 # 仅构建指定架构或指定离线 tdl 缓存目录
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0004
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0005
 ```
 
 ### Linux / macOS Bash
 
 ```bash
 bash scripts/build-spk.sh --arch all
-bash scripts/build-spk.sh --arch arm64 --version 2.0.0 --build 0004
+bash scripts/build-spk.sh --arch arm64 --version 2.0.0 --build 0005
 ```
 
 - 构建脚本会自动执行前端 TypeScript 类型检查与 Vite 打包、静态交叉编译 Linux `amd64` / `arm64` 二进制、校验 `iyear/tdl v0.20.4` 与 `MetaCubeX/mihomo v1.19.35` 官方发行包 SHA-256（缓存于 `dist/tdl-cache/v0.20.4/` 与 `dist/mihomo-cache/v1.19.35/`）、生成多分辨率 DSM 图标，并自检外层非压缩 tar 结构、MD5 `checksum`、`mihomo` 与 `metacubexd` 许可证及 Linux `0755` 执行权限位。

@@ -384,7 +384,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=[*TARGETS, *ARCH_ALIASES, "all"], default="all")
     parser.add_argument("--version", default="2.0.0")
-    parser.add_argument("--build", default="0004")
+    parser.add_argument("--build", default="0005")
     parser.add_argument("--tdl-cache-dir", type=Path, default=DIST / "tdl-cache" / TDL)
     parser.add_argument("--mihomo-cache-dir", type=Path, default=DIST / "mihomo-cache" / MIHOMO)
     parser.add_argument("--skip-web-build", action="store_true", help="前端产物已最新时跳过重复构建")

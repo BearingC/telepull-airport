@@ -37,7 +37,7 @@ func TestSPKInfo(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"package":     "tg-syno-dl",
-		"version":     version + "-0004",
+		"version":     version + "-0005",
 		"displayname": "TG 视频下载器",
 		"os_min_ver":  "7.0-40000",
 		"dsmuidir":    "ui",
@@ -198,6 +198,24 @@ func TestSPKScripts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSPKStartScriptClosesLockFD(t *testing.T) {
+	b := packageFile(t, "spk/scripts/start-stop-status")
+	for _, needle := range []string{
+		`setsid "$proxy_bin" -d "$proxy_dir" -f "$launch_conf" 9>&-`,
+		`setsid "$bin" serve 9>&-`,
+		`force-stop)`,
+	} {
+		if !strings.Contains(string(b), needle) {
+			t.Errorf("start-stop-status 必须关闭继承的 app.lock 描述符 9 并提供恢复入口：缺少 %q", needle)
+		}
+	}
+	for _, name := range []string{"preuninst", "preupgrade"} {
+		if !strings.Contains(string(packageFile(t, "spk/scripts/"+name)), "force-stop") {
+			t.Errorf("%s 必须先调用 force-stop 释放可能被旧子进程持有的 app.lock", name)
+		}
 	}
 }
 
