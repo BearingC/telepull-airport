@@ -152,7 +152,7 @@ async function remove(s: Source) {
   <div class="stack">
     <div class="page-head">
       <div>
-        <span class="eyebrow">飞牛应用 · 自动监听与 #标签 分流</span>
+        <span class="eyebrow">群晖套件 · 自动监听与 #标签 分流</span>
         <h2>已订阅对话</h2>
       </div>
       <button class="primary" @click="add"><Plus />添加订阅</button>

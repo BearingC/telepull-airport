@@ -1,4 +1,4 @@
-// Package notify 提供下载完成汇总、异常告警推送及飞牛影视/媒体库刷新回调。
+// Package notify 提供下载完成汇总、异常告警推送及群晖影视/媒体库刷新回调。
 package notify
 
 import (
@@ -320,7 +320,7 @@ func (m *Manager) SendTest(ctx context.Context, cfg Config) error {
 	}
 	var errs []error
 	title := "TG 视频下载器 · 通知连通性测试"
-	body := "这是一条来自飞牛 NAS TG 视频下载器的测试通知，当前推送链路正常。"
+	body := "这是一条来自群晖 NAS TG 视频下载器的测试通知，当前推送链路正常。"
 	if norm.TelegramEnabled {
 		if err := m.sendTelegram(ctx, norm, title+"\n"+body); err != nil {
 			errs = append(errs, fmt.Errorf("Telegram Bot: %w", err))

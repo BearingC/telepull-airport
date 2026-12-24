@@ -4,13 +4,13 @@
 
 > **机场订阅增强版（本压缩包）**
 > 
-> 本安装包在原 2.0.0 基础上内置了 `mihomo v1.19.35`，安装/升级时可以直接填写 **Clash Verge / Clash Meta / mihomo 能用的机场订阅链接**，无需在群晖上另外安装 Clash。内置代理只监听本机 `127.0.0.1:17890`，下载器会自动使用它；也可以在默认共享文件夹放一个 `wormhole-proxy.txt` 随时更换订阅。
+> 本安装包在原 2.0.0 基础上内置了 `mihomo v1.19.35`，安装/升级时可以直接填写 **Clash Verge / Clash Meta / mihomo 能用的机场订阅链接**，无需在群晖上另外安装 Clash。内置代理只监听本机 `127.0.0.1:17890`，下载器会自动使用它。管理台现在支持 **多个机场订阅、按地区分组、流量/到期时间查看、手动更新订阅**；侧边栏「代理面板」内嵌 `MetaCubeX/metacubexd v1.281.1`，可切换订阅、地区和具体节点，并查看节点延迟、流量与连接信息。
 > 
 > **适用架构**：当前 GitHub Release 提供 `x86_64`（Intel / AMD）安装包；源码构建脚本支持 `x86_64` 与 `arm64`，ARM 机型可按第 9 节自行构建。
 
 > **核心特性**
 > 
-> - **机场订阅直用（本增强版）**：安装向导填写 Clash 订阅链接即可自动启用内置 mihomo，无需另外部署代理客户端。
+> - **机场订阅直用 + 多订阅/地区切换（本增强版）**：安装向导填写首个 Clash 订阅即可自动启用内置 mihomo；安装后可在管理台添加多个订阅、查看流量/到期时间，并在内嵌代理面板中切换订阅、地区和节点。无需另外部署代理客户端。
 > - **免 Docker、零运行时依赖**：Go 后端与 Vue 3 管理台编译为单一静态程序，内置 `iyear/tdl v0.20.4`，低配 ARM 群晖（如 J 系列 / Value 系列）与 x86 Plus 系列均可原生流畅运行。
 > - **免申请 `api_id` / `api_hash`**：直接使用个人 Telegram 手机端扫码授权。
 > - **符合 DSM 7 非 `root` 安全规范**：套件全程以群晖专属低权限系统内部账号 `sc-tg-syno-dl` 运行，仅能访问你明确授权的共享文件夹。
@@ -117,29 +117,32 @@
 
 ### 5.1 使用内置机场订阅代理（本增强版新增）
 
-本包已内置 mihomo，并且只监听本机回环地址：
+本包已内置 mihomo，并且只监听本机回环地址。订阅由套件服务管理，每个订阅按地区生成选择组；切换订阅、地区或节点都会立即生效并自动保存。
 
 | 项目 | 值 |
 | --- | --- |
 | 本机代理地址 | `socks5://127.0.0.1:17890` |
 | 支持的订阅 | Clash Verge / Clash Meta / mihomo 能用的 Clash 格式订阅 |
-| 订阅自动更新 | mihomo 每 3600 秒重新拉取一次 |
-| 配置文件 | `/var/packages/tg-syno-dl/var/state/mihomo/config.yaml` |
-| 运行日志 | `/var/packages/tg-syno-dl/var/state/logs/mihomo.log` |
+| 订阅刷新 | 套件服务每小时自动刷新；也可在订阅卡片点击“更新节点” |
+| 当前托管配置 | `/var/packages/tg-syno-dl/var/state/mihomo/managed.yaml` |
+| 旧版回退配置 | `/var/packages/tg-syno-dl/var/state/mihomo/config.yaml`（无托管配置时由启动脚本生成） |
+| 运行日志 | `/var/packages/tg-syno-dl/var/state/logs/app.log`、`mihomo.log` |
+| 内嵌面板 | `MetaCubeX/metacubexd v1.281.1`，位于侧边栏「代理面板」 |
 
-- **全新安装**：安装向导填入“机场订阅链接”后，下载器的「网络与代理」会自动指向 `socks5://127.0.0.1:17890`，通常无需再设置。
-- **从原版升级**：升级向导填入订阅链接（留空则保持现有设置），升级完成后在 **「系统设置 → 网络与代理」** 中选择 **SOCKS5**，主机填 `127.0.0.1`，端口填 `17890`，勾选“我确认此代理位于本机或局域网”并保存，再点“测试连通性”确认。
-- **以后更换订阅**（任选一种）：
-  1. 在默认共享文件夹（如 `/volume1/tg-downloads`）新建文本文件 `wormhole-proxy.txt`，内容只写一行新的订阅链接；保存后在套件中心将本套件**停用再启用**。该文件优先级高于安装向导写入的配置，内含订阅令牌，请勿公开。
-  2. SSH 编辑 `/var/packages/tg-syno-dl/var/state/proxy_subscription`（内容只写链接，属主 `sc-tg-syno-dl`，权限 600），然后重启套件。
+- **全新安装**：安装向导填入“机场订阅链接”后，服务会把它保存为「默认订阅」；下载器的「网络与代理」会自动指向 `socks5://127.0.0.1:17890`，通常无需再设置。安装时未填订阅，可在安装完成后到管理台添加；如果首次添加时提示内置代理控制接口尚未启动，请在套件中心停用再启用一次，此后新增或切换订阅无需重启。
+- **从旧版升级**：服务会读取升级向导或旧版文件中的订阅并迁移为「默认订阅」；如果下载器当前仍是直连，会自动切换到本机代理。若你之前手动设置过其他代理，请在管理台确认；旧版代理设置不会被覆盖。
+- **管理多个订阅**：进入 **「系统设置 → 网络与代理 → 机场订阅与地区切换」**，可添加/编辑/删除订阅、查看已用流量与到期时间、点击“更新节点”立即刷新、点击“设为当前”切换订阅。订阅链接会加密保存在套件私有数据库。
+- **切换地区和具体节点**：打开侧边栏 **「代理面板」**。在“代理”页中，`节点选择` 组可以切换订阅、自动选择组或地区组；进入地区组后选择具体节点。选择通过 mihomo 的 `store-selected` 自动保存，重启套件或刷新订阅后仍保留。
+- **旧版订阅文件**：`wormhole-proxy.txt` 和 `state/proxy_subscription` 仅在首次迁移（管理台尚无订阅）时读取。迁移后请在管理台维护；再修改这些文件不会自动生效。
 - **检查内置代理**（SSH）：
 
 ```bash
 ps w | grep '[m]ihomo'
+tail -n 100 /var/packages/tg-syno-dl/var/state/logs/app.log
 tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log
 ```
 
-> 说明：内置 mihomo 拉取订阅时使用 Clash Verge 的 User-Agent（`clash-verge/v2.5.3`），机场需要返回 Clash 格式订阅（Clash Verge / Clash Meta 能导入的链接即可）。如果机场只给 base64 节点列表，请在机场后台换用“Clash 订阅 / Clash Meta”链接。
+> 说明：套件服务拉取订阅时使用 Clash Verge 的 User-Agent（`clash-verge/v2.5.3`），机场需要返回 Clash 格式订阅（Clash Verge / Clash Meta 能导入的链接即可）。如果机场只给 base64 节点列表，请在机场后台换用“Clash 订阅 / Clash Meta”链接。mihomo 本身从本机 `state/mihomo/providers/` 下的节点文件加载，不再直接访问订阅链接。
 
 ### 5.2 登录管理台与手动代理
 
@@ -281,14 +284,15 @@ SERVICE_PORT=18881
 - **卸载套件会删掉我已经下载好的视频吗？**
   - **绝不会**。卸载套件绝不会删除任何共享文件夹（如 `tg-downloads`、`video`）中的视频、海报或 `.nfo` 文件。
 - **填了机场订阅，管理台测试连通性还是失败？**
-  - 先 SSH 查看日志：`tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log`。若订阅拉取失败，确认该链接在 Clash Verge 里能正常更新，并且返回的是 Clash 格式订阅（不是 base64 节点列表）。
+  - 先看管理台订阅卡片中的失败提示，再 SSH 查看 `app.log` 与 `mihomo.log`：`tail -n 100 /var/packages/tg-syno-dl/var/state/logs/app.log`、`tail -n 100 /var/packages/tg-syno-dl/var/state/logs/mihomo.log`。在订阅卡片点击“更新节点”可重试。
+  - 确认该链接在 Clash Verge 里能正常更新，并且返回的是 Clash 格式订阅（不是 base64 节点列表）。
   - 确认管理台「系统设置 → 网络与代理」是 **SOCKS5 / `127.0.0.1` / `17890`**，并勾选“我确认此代理位于本机或局域网”。
-  - 如果默认共享文件夹里存在 `wormhole-proxy.txt`，它会优先于安装向导保存的订阅；文件内容只写一行链接，修正后重启套件。
-  - 若订阅域名本身被网络屏蔽、需要代理才能打开，内置 mihomo 无法先拉取订阅；请先用 Clash 客户端更新好订阅，或换用机场提供的可在当前网络访问的订阅地址。
+  - 首次迁移前，旧版 `wormhole-proxy.txt` 可能作为初始订阅来源；迁移后请在管理台维护。修改旧文件不会再自动生效。
+  - 若订阅域名本身被网络屏蔽、需要代理才能打开，套件服务无法先拉取订阅；请先用 Clash 客户端更新好订阅，或换用机场提供的可在当前网络访问的订阅地址。
 - **从原版升级后，管理台里代理还是直连或旧地址？**
-  - 升级不会覆盖已有数据库里的代理设置。请按 5.1 节把代理改为 SOCKS5 `127.0.0.1:17890`，或在安装向导里重新选择代理。
+  - 服务会优先迁移已有的订阅；检测到下载器仍是直连时会自动切换到本机代理。如果仍是直连，请按 5.1 节确认设置；如果你之前手动设置了其他代理，升级不会覆盖它，可在「系统设置 → 网络与代理」改为 SOCKS5 `127.0.0.1:17890`。
 - **想彻底停用内置订阅代理？**
-  - 停用本套件，删除默认共享文件夹里的 `wormhole-proxy.txt`（如果存在）和 `/var/packages/tg-syno-dl/var/state/proxy_subscription`，重新启用套件；然后在管理台把「网络与代理」改回直连或你自己的手动代理。
+  - 在管理台删除所有订阅，下载器会自动切回直连；如需连 mihomo 进程一并停用，请在套件中心停用本套件，删除 `/var/packages/tg-syno-dl/var/state/mihomo/managed.yaml`、`config.yaml`、`proxy_subscription` 以及默认共享文件夹里的 `wormhole-proxy.txt`，再重新启用套件。
 
 ---
 
@@ -303,25 +307,26 @@ SERVICE_PORT=18881
 powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all
 
 # 仅构建指定架构或指定离线 tdl 缓存目录
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0002
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch x86_64 -Version 2.0.0 -Build 0004
 ```
 
 ### Linux / macOS Bash
 
 ```bash
 bash scripts/build-spk.sh --arch all
-bash scripts/build-spk.sh --arch arm64 --version 2.0.0 --build 0002
+bash scripts/build-spk.sh --arch arm64 --version 2.0.0 --build 0004
 ```
 
-- 构建脚本会自动执行前端 TypeScript 类型检查与 Vite 打包、静态交叉编译 Linux `amd64` / `arm64` 二进制、校验 `iyear/tdl v0.20.4` 与 `MetaCubeX/mihomo v1.19.35` 官方发行包 SHA-256（缓存于 `dist/tdl-cache/v0.20.4/` 与 `dist/mihomo-cache/v1.19.35/`）、生成多分辨率 DSM 图标，并自检外层非压缩 tar 结构、MD5 `checksum`、`mihomo` 许可证及 Linux `0755` 执行权限位。
+- 构建脚本会自动执行前端 TypeScript 类型检查与 Vite 打包、静态交叉编译 Linux `amd64` / `arm64` 二进制、校验 `iyear/tdl v0.20.4` 与 `MetaCubeX/mihomo v1.19.35` 官方发行包 SHA-256（缓存于 `dist/tdl-cache/v0.20.4/` 与 `dist/mihomo-cache/v1.19.35/`）、生成多分辨率 DSM 图标，并自检外层非压缩 tar 结构、MD5 `checksum`、`mihomo` 与 `metacubexd` 许可证及 Linux `0755` 执行权限位。
 - 输出产物：
   - `dist/tg-syno-dl-2.0.0-x86_64.spk`
   - `dist/tg-syno-dl-2.0.0-arm64.spk`
-- 安装包附带未经修改的 `iyear/tdl v0.20.4`（适用 GNU AGPL v3）与 `MetaCubeX/mihomo v1.19.35`（适用 GNU GPL v3），对外再分发 `.spk` 时请遵守[根目录 README 中的第三方开源许可说明](../README.md#第三方开源许可)。
+- 安装包附带未经修改的 `iyear/tdl v0.20.4`（适用 GNU AGPL v3）、`MetaCubeX/mihomo v1.19.35`（适用 GNU GPL v3）以及 `MetaCubeX/metacubexd v1.281.1` 静态面板资源（适用 MIT），对外再分发 `.spk` 时请遵守[根目录 README 中的第三方开源许可说明](../README.md#第三方开源许可)。
 
 ### 本增强包相对原版的改动
 
 - 新增 `bin/mihomo`（MetaCubeX/mihomo v1.19.35，linux-amd64-compatible，未经修改，适用 GNU GPL v3），许可证见 `THIRD_PARTY_LICENSES/mihomo-LICENSE`。
 - 安装向导新增「机场订阅链接（可选）」；升级向导也提供该字段（留空保持现有设置）。填写后启动脚本会在本机 `127.0.0.1:17890` 拉起 mihomo，并在新装时把下载器代理自动指向该地址。
 - 启动脚本新增本机代理进程管理、订阅配置文件读取（默认共享文件夹的 `wormhole-proxy.txt` 或 `state/proxy_subscription`）、YAML 配置生成和日志记录；停止/重启/卸载套件时同步停止 mihomo。
-- 未修改 `bin/tg-fnos-dl` 与 `bin/tdl` 二进制。原版的下载、订阅源、#标签 路由、NFO 归档等功能保持不变。
+- 管理台新增多订阅管理、地区分组、流量/到期时间、手动更新；侧边栏新增内嵌 `metacubexd` 的「代理面板」。应用界面与提示文字统一为群晖文案。
+- 更新了 `bin/tg-fnos-dl` 服务二进制以包含上述管理界面与订阅管理功能；`bin/tdl` 仍为未修改的官方二进制。原版的下载、订阅源、#标签 路由、NFO 归档等功能保持不变。

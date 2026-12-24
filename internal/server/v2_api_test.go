@@ -114,7 +114,7 @@ func TestV2AccountRoutingSavedRemoteAndQuickDownload(t *testing.T) {
 	// 1. M1: 账号画像与一键应用会员高速档预设
 	tg := req("GET", "/api/telegram/status", "", true)
 	prof := tg["profile"].(M)
-	if prof["display_name"] != "飞牛影音玩家" || prof["primary_dc"] != float64(5) {
+	if prof["display_name"] != "群晖影音玩家" || prof["primary_dc"] != float64(5) {
 		t.Fatalf("unexpected profile: %+v", prof)
 	}
 	presetRes := req("PUT", "/api/telegram/profile/premium", `{"is_premium":true,"preset":"premium"}`, true)

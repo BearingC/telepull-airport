@@ -141,6 +141,9 @@ func (s *Server) loadSettings() error {
 			}
 		}
 	}
+	if e := s.loadProxySubscriptions(); e != nil {
+		return e
+	}
 	h, e := s.frameHandler(s.settings)
 	if e != nil {
 		return e

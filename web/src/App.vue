@@ -25,7 +25,7 @@ try {
   const preference = localStorage.getItem('theme')
   if (preference) dark.value = preference === 'dark'
   hideDualTip.value = localStorage.getItem('hide_dual_tip') === '1'
-} catch { /* 部分飞牛内嵌窗口禁止第三方存储，沿用系统主题。 */ }
+} catch { /* 部分群晖内嵌窗口禁止第三方存储，沿用系统主题。 */ }
 function theme(toggle = false) {
   if (toggle) dark.value = !dark.value
   document.documentElement.dataset.theme = dark.value ? 'dark' : 'light'

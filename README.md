@@ -16,23 +16,26 @@
 
 请到本仓库的 **Releases** 下载：
 
-- `tg-syno-dl-2.0.0-0002-airport-x86_64.zip`：内含 SPK、安装与使用指南、安装说明和 SHA256。
-- 或单独下载 `tg-syno-dl-2.0.0-x86_64.spk`（套件版本 `2.0.0-0002`）。
+- `tg-syno-dl-2.0.0-0004-airport-x86_64.zip`：内含 SPK、安装与使用指南、安装说明和 SHA256。
+- 或单独下载 `tg-syno-dl-2.0.0-x86_64.spk`（套件版本 `2.0.0-0004`）。
 
 ### 主要改动
 
 - 群晖安装向导和升级向导新增「机场订阅链接」字段。
 - 内置未修改的 `MetaCubeX/mihomo v1.19.35`（linux-amd64-compatible），由启动脚本在 `127.0.0.1:17890` 提供本机 SOCKS5/HTTP 代理。
-- 内置 mihomo 使用 Clash Verge 的 `User-Agent` 拉取 Clash 格式订阅，每 3600 秒自动更新。
-- 新装时，下载器会自动使用 `socks5://127.0.0.1:17890`；从原版升级时，请在管理台「系统设置 → 网络与代理」里手动改一次。
-- 以后更换订阅：在默认共享文件夹（如 `/volume1/tg-downloads`）新建 `wormhole-proxy.txt`，内容只写一行订阅链接；停用再启用套件即可。也支持通过 SSH 编辑 `state/proxy_subscription`。
-- 原 `tg-fnos-dl` 主程序与 `tdl` 未修改。
+- 管理台「系统设置 → 网络与代理」新增 **机场订阅与地区切换**：可保存多个 Clash 订阅、查看流量与到期时间、手动更新节点、设为当前订阅；节点由内置 mihomo 按地区分组。
+- 侧边栏新增 **代理面板**：内嵌 `MetaCubeX/metacubexd v1.281.1`，可切换订阅/地区/节点，查看节点延迟、流量和连接信息；选择会自动保存。
+- 订阅内容由套件服务每小时自动刷新，也可在订阅卡片点击“更新节点”；切换订阅、地区和节点后立即生效，无需重启套件。
+- 新装时，下载器会自动使用 `socks5://127.0.0.1:17890`；从旧版升级时，服务会读取首次写入的订阅并在下载器仍为直连时自动切换。若你之前手动设置过其他代理，请在管理台确认。
+- 如果安装时没有填写订阅，首次在管理台添加后若提示内置代理控制接口尚未启动，请在套件中心停用再启用一次；此后新增或切换订阅无需重启。
+- 以后更换订阅：直接在管理台「系统设置 → 网络与代理」编辑或新增订阅。旧版的默认共享文件夹 `wormhole-proxy.txt`（一行订阅链接）仍可在首次升级迁移时读取；迁移后请在管理台维护。
+- 应用界面、登录页、提示文字已统一为群晖文案。原 `tdl` 仍为未修改的官方二进制；`tg-fnos-dl` 主程序在本分支中增加了订阅管理、地区切换、内置面板和群晖界面文案。
 
 ### 注意
 
 - 订阅必须是 **Clash 格式**（Clash Verge / Clash Meta / mihomo 能导入的链接）。base64 节点列表不会被解析，请在机场后台选择“Clash 订阅 / Clash Meta”。
-- 订阅域名如果响应慢或被限流，内置 mihomo 会超时重试；首次拉取可能需要等待。日志在 `/var/packages/tg-syno-dl/var/state/logs/mihomo.log`。
-- 不要把 `wormhole-proxy.txt` 或订阅链接提交到本仓库；它等同于你的机场账号凭证。
+- 订阅域名如果响应慢或被限流，首次拉取可能需要等待；管理台会显示失败原因，可在订阅卡片点击“更新节点”重试。日志在 `/var/packages/tg-syno-dl/var/state/logs/app.log` 和 `mihomo.log`。
+- 不要把 `wormhole-proxy.txt` 或订阅链接提交到本仓库；它等同于你的机场账号凭证。管理台中的订阅链接会加密保存在套件私有数据库。
 - 源码构建时 `scripts/build_spk.py` 会额外下载并校验 mihomo；详见下文构建章节。详细操作见 [机场订阅增强版说明](docs/airport-subscription-enhanced.md)。
 
 ## 工作方式
@@ -51,7 +54,7 @@
    - 默认共享文件夹（默认 `tg-downloads`，不存在时由 DSM 创建）；
    - 机场订阅链接（可选，Clash 格式；填写后内置 mihomo 自动启用）；
    - 手动代理地址（与订阅链接二选一）。
-4. 安装完成后打开 `http://群晖IP:18880/` 登录管理台。首次使用建议先在「系统设置 → 网络与代理」确认代理为 `socks5://127.0.0.1:17890`（内置订阅时）或你填写的手动代理，并点“测试连通性”。
+4. 安装完成后打开 `http://群晖IP:18880/` 登录管理台。首次使用建议先在「系统设置 → 网络与代理」确认代理为 `socks5://127.0.0.1:17890`（内置订阅时）或你填写的手动代理，并点“测试连通性”；在下方“机场订阅与地区切换”中可添加多个订阅，点击“打开节点面板”可切换地区/节点。
 5. 如需下载或归档到已有共享文件夹（如 `video`），在 DSM「控制面板 → 共享文件夹 → 编辑 → 权限」左上角切换为“系统内部帐号”，给 `sc-tg-syno-dl` 授予“可读写”，然后在套件中心停用再启用本套件。之后在下载器的“浏览”中即可选择该目录。
 6. 详细步骤、HTTPS 反向代理/WebSocket、FFmpeg、NFO 媒体库和故障排查见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)。
 
@@ -74,7 +77,7 @@
 
 ## 登录、账号画像与队列调度
 
-1. 用安装向导设置的管理员密码登录。在「系统设置 → 网络与代理」测试连通性与代理测速并保存设置。
+1. 用安装向导设置的管理员密码登录。在「系统设置 → 网络与代理」管理机场订阅、测试连通性与代理测速并保存设置；需要切换地区或单个节点时打开「代理面板」。
 2. **默认只需扫码登录 1 次**即可完整运行监听、扫描与下载：在 Telegram 手机端打开「设置 → 设备 → 连接桌面设备」扫描二维码（或使用手机号登录、导入未设锁屏密码的 Desktop `tdata`）。
 3. 登录后在「系统设置 → Telegram 账号」可查看 **账号画像卡片**（昵称、`@username`、今日/累计入库统计、数据中心 DC 节点建议、限流冷却状态），并按是否开通 **Telegram Premium 会员** 一键应用推荐并发档位：
    - **稳健档（普通账号推荐）**：2 并发 × 4 线程
@@ -192,17 +195,17 @@ go run ./cmd/server serve
 在构建机准备 Python 3.9+、curl、Go 1.22+、Node.js 20+ 与 npm。首次运行 `npm --prefix web ci` 和 `go mod download`。本仓库为群晖分支，以下只说明 SPK 构建；上游其他平台的构建文件仍保留在仓库中，但不在本 README 展开。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Version 2.0.0 -Build 0002
+powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Version 2.0.0 -Build 0004
 ```
 
 ```bash
-bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0002
+bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0004
 ```
 
 - `-Arch all` 生成 x86_64 和 arm64 两个 SPK；当前 Release 只提供 x86_64。
 - 构建脚本会执行前端类型检查/构建、交叉编译 Go 服务，校验 `iyear/tdl v0.20.4` 和 `MetaCubeX/mihomo v1.19.35` 的 SHA-256（缓存目录为 `dist/tdl-cache/v0.20.4/` 和 `dist/mihomo-cache/v1.19.35/`），并生成多分辨率图标。
 - 结果位于 `dist/tg-syno-dl-2.0.0-x86_64.spk` 与 `dist/tg-syno-dl-2.0.0-arm64.spk`。
-- 构建脚本同时检查 `bin/mihomo` 的 0755 权限、`THIRD_PARTY_LICENSES/mihomo-LICENSE` 以及 `WIZARD_UIFILES/upgrade_uifile`。
+- 构建脚本同时检查 `bin/mihomo` 的 0755 权限、`THIRD_PARTY_LICENSES/mihomo-LICENSE`、`THIRD_PARTY_LICENSES/metacubexd-LICENSE` 以及 `WIZARD_UIFILES/upgrade_uifile`。
 - 详细构建与安装说明见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)。
 
 ## 运维与恢复
@@ -222,3 +225,5 @@ bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0002
 对外分发前须按实际分发方式履行许可义务，保留声明，确保接收者可获取完整对应源码及所需构建脚本。网络分发时在安装包下载处提供清晰、持续有效且不另收费的源码获取方式。若修改 tdl 并提供网络交互，还需核对第 13 条的远程用户源码提供要求。
 
 本增强分支的群晖 SPK 额外附带未经修改的 [MetaCubeX/mihomo v1.19.35](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)，适用 GNU GPL v3。见[完整许可文本](spk/THIRD_PARTY_LICENSES/mihomo-LICENSE)、[版本、校验和及源码提供说明](spk/THIRD_PARTY_LICENSES/NOTICE.txt)和[对应版本源码](https://github.com/MetaCubeX/mihomo/tree/v1.19.35)。
+
+管理台的代理面板内嵌未经修改的 [MetaCubeX/metacubexd v1.281.1](https://github.com/MetaCubeX/metacubexd/releases/tag/v1.281.1) 静态资源，适用 MIT 协议。见[完整许可文本](spk/THIRD_PARTY_LICENSES/metacubexd-LICENSE)、[版本与来源说明](spk/THIRD_PARTY_LICENSES/NOTICE.txt)和[对应版本源码](https://github.com/MetaCubeX/metacubexd/tree/v1.281.1)。

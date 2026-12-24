@@ -13,6 +13,7 @@ import Rules from './Rules.vue'
 import RoutingRules from './RoutingRules.vue'
 import Account from './Account.vue'
 import ProxyForm from './Proxy.vue'
+import ProxySubscriptions from './ProxySubscriptions.vue'
 import Notifications from './Notifications.vue'
 import FileIndex from './FileIndex.vue'
 
@@ -186,6 +187,7 @@ async function logout(all: boolean) {
     </form>
 
     <ProxyForm v-if="tab === 1" />
+    <ProxySubscriptions v-if="tab === 1" />
 
     <section v-if="tab === 2" class="panel stack">
       <h2 class="heading-with-icon"><KeyRound />Telegram 账号与加速通道</h2>
@@ -210,7 +212,7 @@ async function logout(all: boolean) {
       </form>
 
       <form class="panel stack" @submit.prevent="save">
-        <h2 class="heading-with-icon"><ShieldCheck />飞牛内嵌访问</h2>
+        <h2 class="heading-with-icon"><ShieldCheck />群晖内嵌访问</h2>
         <label>可信来源<textarea v-model="origins" rows="4" placeholder="https://nas.example.com"></textarea></label>
         <small>每行填写一个完整来源，包含协议和非默认端口。留空仅允许同源内嵌。</small>
         <div class="row end">
@@ -222,7 +224,7 @@ async function logout(all: boolean) {
         <div class="row split" style="flex-wrap:wrap;gap:8px">
           <div>
             <h2 class="heading-with-icon"><Link2 />单链接随手下 · 外部快捷 API 令牌</h2>
-            <small>供 iOS 快捷指令、Android HTTP Shortcuts 或浏览器脚本直接向飞牛推送 Telegram 链接（仅拥有限定入队权限，无法读取或修改系统设置）。</small>
+            <small>供 iOS 快捷指令、Android HTTP Shortcuts 或浏览器脚本直接向群晖推送 Telegram 链接（仅拥有限定入队权限，无法读取或修改系统设置）。</small>
           </div>
           <span class="pill" :class="tokenStatus.enabled ? 'completed' : ''">
             {{ tokenStatus.enabled ? '已启用 · ' + tokenStatus.hint : '未启用' }}

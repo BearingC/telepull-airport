@@ -15,7 +15,7 @@ const CookieName = "tg_fnos_session"
 type gatewayKey struct{}
 type cookiePathKey struct{}
 
-// WithGateway 标记经由飞牛原生 Unix 网关转发的请求及其基础路径。
+// WithGateway 标记经由群晖原生 Unix 网关转发的请求及其基础路径。
 func WithGateway(ctx context.Context, prefix string) context.Context {
 	ctx = context.WithValue(ctx, gatewayKey{}, true)
 	if prefix != "" {
@@ -30,7 +30,7 @@ func IsGateway(ctx context.Context) bool {
 	return ok
 }
 
-// CookiePath 返回会话与 CSRF Cookie 的作用路径；经由飞牛网关时限定在应用前缀下。
+// CookiePath 返回会话与 CSRF Cookie 的作用路径；经由群晖网关时限定在应用前缀下。
 func CookiePath(ctx context.Context) string {
 	if p, _ := ctx.Value(cookiePathKey{}).(string); p != "" {
 		return p
@@ -99,7 +99,7 @@ func hostMatches(originURL *url.URL, reqHost string, gateway bool) bool {
 	if !gateway || reqHost == "" {
 		return false
 	}
-	// 飞牛 nginx /app/ 网关使用 Host $host，会剥离非默认端口；仅对本机私有 Unix 网关的无端口 Host 按主机名核验。
+	// 群晖 nginx /app/ 网关使用 Host $host，会剥离非默认端口；仅对本机私有 Unix 网关的无端口 Host 按主机名核验。
 	if _, _, err := net.SplitHostPort(reqHost); err == nil {
 		return false
 	}
@@ -111,7 +111,7 @@ func schemeMatches(originScheme string, r *http.Request, gateway bool) bool {
 		return originScheme == "https"
 	}
 	if gateway {
-		// 飞牛 nginx /app/ 网关在 HTTPS 端口和 FN Connect 下不会透传 X-Forwarded-Proto。
+		// 群晖 nginx /app/ 网关在 HTTPS 端口和 FN Connect 下不会透传 X-Forwarded-Proto。
 		return originScheme == "http" || originScheme == "https"
 	}
 	return originScheme == "http"

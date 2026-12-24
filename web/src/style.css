@@ -1,4 +1,4 @@
-/* 飞牛原生清爽卡片风 + 媒体下载控制台：统一浅色/深色 Token、排版层级与微交互。 */
+/* 群晖原生清爽卡片风 + 媒体下载控制台：统一浅色/深色 Token、排版层级与微交互。 */
 :root {
   font-family: "Segoe UI Variable Text", "Segoe UI Variable", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   font-size: 14px;
@@ -8,7 +8,7 @@
   --title: "Segoe UI Variable Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* 画布与卡片层次（对标飞牛原生清爽浅灰青画布 + 纯白浮卡） */
+  /* 画布与卡片层次（对标群晖原生清爽浅灰青画布 + 纯白浮卡） */
   --bg: #f2f6f7;
   --bg-glow: rgba(12, 110, 88, 0.045);
   --panel: #ffffff;
@@ -20,7 +20,7 @@
   --edge: #dfe7ec;
   --edge-strong: #c5d4dd;
 
-  /* 飞牛原生深翠绿主色（主按钮 / 选中态 / 表单焦点） */
+  /* 群晖原生深翠绿主色（主按钮 / 选中态 / 表单焦点） */
   --solid: #0c6e58;
   --solid-hover: #095b48;
   --blue: #0a6853;
@@ -1685,7 +1685,7 @@ aside nav .nav-badge {
 
 .choices button > svg:first-child { color: var(--blue) }
 
-/* 响应式断点（适配飞牛桌面内嵌窗与移动端 375px） */
+/* 响应式断点（适配群晖桌面内嵌窗与移动端 375px） */
 @media (max-width: 1140px) {
   .shell { grid-template-columns: 204px minmax(0, 1fr) }
   .content, .topbar { padding-left: 20px; padding-right: 20px }

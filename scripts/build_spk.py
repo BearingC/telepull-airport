@@ -374,7 +374,7 @@ def verify_spk(spk_path: Path) -> None:
             for bin_name in ("bin/tdl", "bin/tg-fnos-dl", "bin/mihomo"):
                 if inner.getmember(bin_name).mode & 0o777 != 0o755:
                     raise ValueError(f"{bin_name} 缺少 0755 可执行权限")
-            for asset in ("conf/tg-syno-dl.sc", "ui/config", "THIRD_PARTY_LICENSES/NOTICE.txt", "THIRD_PARTY_LICENSES/tdl-LICENSE", "THIRD_PARTY_LICENSES/mihomo-LICENSE"):
+            for asset in ("conf/tg-syno-dl.sc", "ui/config", "THIRD_PARTY_LICENSES/NOTICE.txt", "THIRD_PARTY_LICENSES/tdl-LICENSE", "THIRD_PARTY_LICENSES/mihomo-LICENSE", "THIRD_PARTY_LICENSES/metacubexd-LICENSE"):
                 inner.getmember(asset)
             for sz in ICON_SIZES:
                 inner.getmember(f"ui/images/icon_{sz}.png")
@@ -384,7 +384,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=[*TARGETS, *ARCH_ALIASES, "all"], default="all")
     parser.add_argument("--version", default="2.0.0")
-    parser.add_argument("--build", default="0002")
+    parser.add_argument("--build", default="0004")
     parser.add_argument("--tdl-cache-dir", type=Path, default=DIST / "tdl-cache" / TDL)
     parser.add_argument("--mihomo-cache-dir", type=Path, default=DIST / "mihomo-cache" / MIHOMO)
     parser.add_argument("--skip-web-build", action="store_true", help="前端产物已最新时跳过重复构建")

@@ -364,7 +364,7 @@ func TestGatewayPrefixAndWS(t *testing.T) {
 		})
 	}
 
-	// 3. 模拟飞牛 nginx /app/ 网关剥离 Host 端口且不透传 X-Forwarded-Proto，登录、Cookie 作用域、WS 与登出均正常工作。
+	// 3. 模拟群晖 nginx /app/ 网关剥离 Host 端口且不透传 X-Forwarded-Proto，登录、Cookie 作用域、WS 与登出均正常工作。
 	gwLogin := httptest.NewRequest("POST", "http://192.168.1.4/app/tg-fnos-dl/api/auth/login", strings.NewReader(creds))
 	gwLogin.Host = "192.168.1.4"
 	gwLogin.Header.Set("Origin", "https://192.168.1.4:8599")

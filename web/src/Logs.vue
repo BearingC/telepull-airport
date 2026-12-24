@@ -13,7 +13,7 @@ onMounted(() => load())
   <div class="stack">
     <div class="page-head">
       <div>
-        <span class="eyebrow">飞牛应用 · 诊断追踪</span>
+        <span class="eyebrow">群晖套件 · 诊断追踪</span>
         <h2>系统日志</h2>
       </div>
       <a class="button" :href="appUrl('api/logs/export')" download><Download />下载脱敏诊断包</a>

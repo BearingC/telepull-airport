@@ -54,7 +54,7 @@ async function act(id: number, action: string) {
   <div class="stack">
     <div class="page-head">
       <div>
-        <span class="eyebrow">飞牛应用 · 历史回溯</span>
+        <span class="eyebrow">群晖套件 · 历史回溯</span>
         <h2>扫描任务</h2>
       </div>
       <button class="primary" @click="open = true; preview = undefined"><Plus />新建扫描</button>

@@ -37,3 +37,11 @@ ca4825ba317d5c3bdc0822e64216c0f103fa58e4d80e1b2ee38f4e6f073526d4  bin/mihomo
 再分发时须保留版权和许可声明，并依 GNU GPL v3 提供对应源码；本包未修改
 mihomo 可执行文件。上游链接仅标明来源，分发者仍须核对源码完整性、可用性并
 履行相应义务。完整条件以随附许可证原文为准。
+
+第三方组件 MetaCubeX/metacubexd v1.281.1
+本包内嵌未经修改的 MetaCubeX/metacubexd 静态管理面板，用于在应用内切换节点、
+查看延迟与订阅流量。许可协议为 MIT，完整条款见同目录 metacubexd-LICENSE。
+官方仓库 https://github.com/MetaCubeX/metacubexd
+官方发布 https://github.com/MetaCubeX/metacubexd/releases/tag/v1.281.1
+面板资源来源 https://github.com/MetaCubeX/metacubexd/releases/download/v1.281.1/compressed-dist.tgz
+

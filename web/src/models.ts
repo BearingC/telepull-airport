@@ -159,3 +159,16 @@ export const reasons: Record<string, string> = {
   missing_keyword: '缺少关键词', invalid_regex: '正则无效', duplicate: '重复文件',
   excluded_tag: '命中黑名单 #标签', tag_not_matched: '未命中 #标签 白名单', rule_skip: '命中跳过规则'
 }
+
+export interface ProxySubscription {
+  id: string; name: string; url: string
+  upload?: number; download?: number; total?: number; expire?: number
+  updated_at?: number; last_error?: string; regions?: string[]; node_count?: number
+  active: boolean; group: string
+}
+export interface ProxySubscriptionList {
+  items: ProxySubscription[]; managed: boolean; current: string; proxy_url: string
+}
+export interface ProxyStatus {
+  managed: boolean; controller: boolean; current: string; subscription_count: number; proxy_url: string
+}

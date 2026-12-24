@@ -139,7 +139,7 @@ async function testSend() {
     </section>
 
     <section class="panel stack">
-      <h2 class="heading-with-icon"><Film />飞牛影视与媒体库刷新联动</h2>
+      <h2 class="heading-with-icon"><Film />群晖媒体库刷新联动</h2>
       <small>每次批次入库完成后自动发送 POST 回调，可用于触发 Emby / Jellyfin / 自定义脚本立即扫描新入库影片。</small>
 
       <div class="rule-card stack tight">

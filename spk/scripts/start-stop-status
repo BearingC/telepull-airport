@@ -22,6 +22,8 @@ proxy_port=17890
 proxy_pidfile="$state/mihomo.pid"
 proxy_dir="$state/mihomo"
 proxy_conf="$proxy_dir/config.yaml"
+proxy_managed_conf="$proxy_dir/managed.yaml"
+proxy_secret_file="$proxy_dir/secret"
 proxy_log="$state/logs/mihomo.log"
 
 matches() {
@@ -122,12 +124,7 @@ find_subscription() {
 }
 
 start_proxy() {
-    local share_paths=$1 url pid tmp i
-    url="$(find_subscription "$share_paths")"
-    if [[ -z $url ]]; then
-        log_proxy "未配置机场订阅链接，跳过内置代理启动"
-        return 0
-    fi
+    local share_paths=$1 url pid tmp i launch_conf proxy_secret
     if [[ ! -x $proxy_bin ]]; then
         log_proxy "缺少内置代理可执行文件：$proxy_bin"
         return 0
@@ -137,9 +134,35 @@ start_proxy() {
     fi
 
     mkdir -p -m 0700 -- "$proxy_dir" || return 0
-    tmp="$proxy_dir/.config.$$"
-    {
-        cat <<'YAML'
+    if [[ ! -s $proxy_secret_file ]]; then
+        tmp="$proxy_dir/.secret.$$"
+        if head -c 32 /dev/urandom | base64 | tr -d '\n' > "$tmp" 2>/dev/null; then
+            chmod 0600 "$tmp" 2>/dev/null || true
+            mv -f -- "$tmp" "$proxy_secret_file" || { rm -f -- "$tmp"; log_proxy "无法写入内置代理密钥"; return 0; }
+        else
+            rm -f -- "$tmp"
+            log_proxy "无法生成内置代理密钥"
+            return 0
+        fi
+    fi
+    proxy_secret="$(<"$proxy_secret_file")"
+    proxy_secret="${proxy_secret//$'\r'/}"
+    if [[ -z $proxy_secret ]]; then
+        log_proxy "内置代理密钥为空"
+        return 0
+    fi
+
+    if [[ -s $proxy_managed_conf ]]; then
+        launch_conf="$proxy_managed_conf"
+    else
+        url="$(find_subscription "$share_paths")"
+        if [[ -z $url ]]; then
+            log_proxy "未配置机场订阅链接，跳过内置代理启动"
+            return 0
+        fi
+        tmp="$proxy_dir/.config.$$"
+        {
+            cat <<'YAML'
 mixed-port: 17890
 allow-lan: false
 bind-address: 127.0.0.1
@@ -149,13 +172,16 @@ ipv6: false
 tcp-concurrent: true
 geodata-mode: false
 geo-auto-update: false
+YAML
+            printf 'external-controller: 127.0.0.1:19090\nsecret: "%s"\nstore-selected: true\n' "$proxy_secret"
+            cat <<'YAML'
 
 proxy-providers:
   wormhole-airport:
     type: http
 YAML
-        printf '    url: "%s"\n' "$url"
-        cat <<'YAML'
+            printf '    url: "%s"\n' "$url"
+            cat <<'YAML'
     path: ./airport.yaml
     interval: 3600
     proxy: DIRECT
@@ -181,11 +207,13 @@ proxy-groups:
 rules:
   - MATCH,PROXY
 YAML
-    } > "$tmp" || { rm -f -- "$tmp"; return 0; }
-    chmod 0600 "$tmp" 2>/dev/null || true
-    mv -f -- "$tmp" "$proxy_conf" || return 0
+        } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+        chmod 0600 "$tmp" 2>/dev/null || true
+        mv -f -- "$tmp" "$proxy_conf" || return 0
+        launch_conf="$proxy_conf"
+    fi
 
-    setsid "$proxy_bin" -d "$proxy_dir" -f "$proxy_conf" >> "$proxy_log" 2>&1 < /dev/null &
+    setsid "$proxy_bin" -d "$proxy_dir" -f "$launch_conf" >> "$proxy_log" 2>&1 < /dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$proxy_pidfile" || {
         kill -TERM "$pid" 2>/dev/null || true

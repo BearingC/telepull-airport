@@ -36,16 +36,16 @@ func TestSPKInfo(t *testing.T) {
 		values[k] = v[1 : len(v)-1]
 	}
 	for k, want := range map[string]string{
-		"package":      "tg-syno-dl",
-		"version":      version + "-0001",
-		"displayname":  "TG 视频下载器",
-		"os_min_ver":   "7.0-40000",
-		"dsmuidir":     "ui",
-		"dsmappname":   "SYNO.SDS._ThirdParty.App.tg_syno_dl",
-		"adminport":    "18880",
-		"ctl_stop":     "yes",
-		"startable":    "yes",
-		"thirdparty":   "yes",
+		"package":     "tg-syno-dl",
+		"version":     version + "-0004",
+		"displayname": "TG 视频下载器",
+		"os_min_ver":  "7.0-40000",
+		"dsmuidir":    "ui",
+		"dsmappname":  "SYNO.SDS._ThirdParty.App.tg_syno_dl",
+		"adminport":   "18880",
+		"ctl_stop":    "yes",
+		"startable":   "yes",
+		"thirdparty":  "yes",
 	} {
 		if values[k] != want {
 			t.Errorf("INFO %s = %q, 期望 %q", k, values[k], want)
@@ -142,9 +142,10 @@ func TestSPKConfigAndWizard(t *testing.T) {
 		t.Fatal("向导步骤定义异常")
 	}
 	wantKeys := map[string]bool{
-		"wizard_admin_password": false,
-		"wizard_download_share": false,
-		"wizard_proxy_url":      true,
+		"wizard_admin_password":   false,
+		"wizard_download_share":   false,
+		"wizard_subscription_url": true,
+		"wizard_proxy_url":        true,
 	}
 	for _, item := range wizard[0].Items {
 		if len(item.Subitems) != 1 {

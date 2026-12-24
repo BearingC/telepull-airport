@@ -336,7 +336,7 @@ async function confirmDeleteRecords() {
 
 async function clearAllCompletedRecords() {
   if (busy.value) return
-  if (!await ask('确定清空所有已完成任务列表记录？（仅清理列表记录，不会删除已归档到飞牛影视的视频文件）')) return
+  if (!await ask('确定清空所有已完成任务列表记录？（仅清理列表记录，不会删除已归档到群晖媒体库的视频文件）')) return
   busy.value = true
   await run(async () => {
     const res = await post<{ affected: number }>('tasks/batch', { action: 'clear_completed', ids: [] })
@@ -413,7 +413,7 @@ async function batchRetry() {
   <div class="stack" @click="openMenuId = null">
     <div class="page-head">
       <div>
-        <span class="eyebrow">飞牛应用 · 任务调度</span>
+        <span class="eyebrow">群晖套件 · 任务调度</span>
         <h2>下载队列</h2>
       </div>
       <div class="row" style="flex-wrap:wrap">

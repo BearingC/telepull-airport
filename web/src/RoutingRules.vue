@@ -145,7 +145,7 @@ async function runPreview() {
     </div>
 
     <small v-if="global">
-      为所有继承全局策略的订阅源提供统一 #标签 过滤、分类子目录、跨共享目录投递及飞牛影视 <code>.nfo</code> 类型标签写入。
+      为所有继承全局策略的订阅源提供统一 #标签 过滤、分类子目录、跨共享目录投递及群晖媒体库 <code>.nfo</code> 类型标签写入。
     </small>
     <small v-else>
       支持设置「仅下载带指定 #标签 的视频（白名单模式）」并按标签自动分目录、跨共享盘投递或切换剧集/电影布局。
@@ -314,7 +314,7 @@ async function runPreview() {
                   @input="patchRule(i, r => ({ ...r, target: { ...r.target, category_subdir: ($event.target as HTMLInputElement).value.trim() } }))"
                 >
               </label>
-              <label>覆盖飞牛影视布局
+              <label>覆盖群晖媒体库布局
                 <select
                   :value="item.target.media_mode || ''"
                   @change="patchRule(i, r => ({ ...r, target: { ...r.target, media_mode: ($event.target as HTMLSelectElement).value } }))"

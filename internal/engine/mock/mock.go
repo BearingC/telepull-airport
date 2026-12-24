@@ -90,7 +90,7 @@ func (m *Engine) ProbeAuth(ctx context.Context, ns string) (engine.AccountInfo, 
 	if id <= 0 {
 		return engine.AccountInfo{}, ctx.Err()
 	}
-	return engine.AccountInfo{UserID: id, Online: true, DisplayName: "飞牛影音玩家", Username: "fnos_media", PrimaryDC: 5}, ctx.Err()
+	return engine.AccountInfo{UserID: id, Online: true, DisplayName: "群晖影音玩家", Username: "fnos_media", PrimaryDC: 5}, ctx.Err()
 }
 
 func (m *Engine) Logout(ctx context.Context, ns string) error {

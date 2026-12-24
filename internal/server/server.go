@@ -43,15 +43,15 @@ func hasMountedPrefix(ctx context.Context) bool {
 type M = map[string]any
 
 type Server struct {
-	cfg     config.Config
-	db      *store.Store
-	auth    *auth.Manager
-	api     engine.TelegramEngine
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	handler http.Handler
-	frames  atomic.Value
+	cfg           config.Config
+	db            *store.Store
+	auth          *auth.Manager
+	api           engine.TelegramEngine
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	handler       http.Handler
+	frames        atomic.Value
 	hub           hub
 	speed         atomic.Int64
 	paused        atomic.Bool
@@ -60,7 +60,7 @@ type Server struct {
 	lastRPCAt     atomic.Int64
 	notifier      *notify.Manager
 	offline       engine.Scheduler
-	recheck chan *engine.Sessions
+	recheck       chan *engine.Sessions
 	// 每次切换账号先停用旧工作组，再创建绑定到新命名空间的调度器。
 	mu                                   sync.RWMutex
 	reorgMu, speedMu                     sync.Mutex
@@ -74,6 +74,9 @@ type Server struct {
 	dual, downloadOnline, reloadDL       bool
 	proxy, version, ffmpeg, sessionError string
 	flow                                 *loginFlow
+	proxyMu                              sync.Mutex
+	subscriptions                        []proxySubscription
+	proxyBootOnce                        sync.Once
 }
 
 func New(parent context.Context, c config.Config, db *store.Store, api engine.TelegramEngine) (*Server, error) {
@@ -118,6 +121,9 @@ func New(parent context.Context, c config.Config, db *store.Store, api engine.Te
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.monitor() }()
 	go func() { defer s.wg.Done(); s.watchAuth() }()
+	s.wg.Add(2)
+	go func() { defer s.wg.Done(); s.bootstrapProxy() }()
+	go func() { defer s.wg.Done(); s.proxyAutoRefresh() }()
 	return s, nil
 }
 
@@ -168,6 +174,7 @@ func (s *Server) routes() http.Handler {
 	s.registerNotifications(private)
 	s.registerQueue(queue)
 	s.registerQuickDownload(queue)
+	s.registerProxy(root, private)
 	private.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		defer s.mu.RUnlock()

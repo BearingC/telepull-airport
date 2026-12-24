@@ -42,7 +42,7 @@ async function submit() {
           <img :src="appUrl('plane.svg')" alt="">
           <div>
             Telegram 视频下载器
-            <small>飞牛 NAS 原生应用</small>
+            <small>群晖 DSM 原生应用</small>
           </div>
         </div>
         <svg class="illustration" viewBox="0 0 420 300" aria-hidden="true">
@@ -80,11 +80,11 @@ async function submit() {
         </svg>
         <div class="cover-copy">
           <h2>私有频道与收藏夹自动归档</h2>
-          <p>免 Docker 原生部署于飞牛 NAS，自动监听下载、按标签智能分拣并生成影视刮削信息。</p>
+          <p>免 Docker 原生部署于群晖 DSM，自动监听下载、按标签智能分拣并生成影视刮削信息。</p>
           <div class="cover-tags">
             <span class="cover-tag">本地原生运行</span>
             <span class="cover-tag">#标签 智能分类</span>
-            <span class="cover-tag">飞牛影视 NFO</span>
+            <span class="cover-tag">群晖媒体库 NFO</span>
           </div>
         </div>
       </div>
@@ -93,7 +93,7 @@ async function submit() {
           <img :src="appUrl('plane.svg')" alt="">Telegram 视频下载器
         </div>
         <div>
-          <span class="eyebrow">飞牛应用 · 管理台认证</span>
+          <span class="eyebrow">群晖套件 · 管理台认证</span>
           <h1>{{ setup ? '设置管理员密码' : '管理员登录' }}</h1>
           <p class="muted">{{ setup ? '首次使用，请为管理台设置密码。' : '登录后管理订阅源、下载队列与媒体归档。' }}</p>
         </div>
@@ -101,7 +101,7 @@ async function submit() {
           <ShieldAlert /><span>当前使用 HTTP，密码和验证码会以明文传输。建议通过 HTTPS 访问。</span>
         </div>
         <div v-if="blocked" class="notice warn">
-          管理员尚未初始化。请通过飞牛安装向导重新安装，或在 NAS 上运行 <code>tg-fnos-dl reset-password</code> 设置密码。
+          管理员尚未初始化。请通过群晖套件安装向导重新安装，或在 NAS 上运行 <code>tg-fnos-dl reset-password</code> 设置密码。
         </div>
         <template v-else>
           <label>管理员密码

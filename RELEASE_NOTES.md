@@ -1,37 +1,51 @@
-# TG 视频下载器 · 机场订阅增强版（v2.0.0-0002，x86_64）
+# TG 视频下载器 · 机场订阅增强版（v2.0.0-0004，x86_64）
 
-基于 [Becat144/telepull](https://github.com/Becat144/telepull) v2.0.0（MIT）的群晖 DSM 7 SPK 增强版。原 `tg-fnos-dl` 主程序与 `tdl` 未修改；内置 mihomo v1.19.35 用于读取 Clash 格式的机场订阅链接。
+基于 [Becat144/telepull](https://github.com/Becat144/telepull) v2.0.0（MIT）的群晖 DSM 7 SPK 增强版。`iyear/tdl` 仍为未经修改的官方二进制；`tg-fnos-dl` 主程序在本分支增加了多订阅管理、地区切换、内置代理面板和群晖界面文案。内置 mihomo v1.19.35 用于把 Clash 格式机场订阅转换为本机代理。
+
+## 本版重点
+
+- 管理台「系统设置 → 网络与代理」新增 **机场订阅与地区切换**：可保存多个 Clash 订阅，查看已用流量与到期时间，手动更新节点，并设为当前订阅。
+- 节点按地区自动分组；内置 mihomo 监听 `127.0.0.1:17890`，下载器通过本机代理访问 Telegram。
+- 侧边栏新增 **代理面板**：内嵌 `MetaCubeX/metacubexd v1.281.1`，可切换订阅、地区和具体节点，查看节点延迟、流量与连接信息。
+- 切换订阅、地区和节点立即生效；选择通过 mihomo `store-selected` 自动保存，重启套件后仍保留。
+- 套件服务每小时自动刷新订阅，也可在订阅卡片点击“更新节点”；失败的订阅会显示原因并保留已有节点文件。
+- 从旧版升级时会迁移已有的机场订阅；下载器仍为直连时自动切换到本机代理，手动代理设置不被覆盖。
+- 如果安装时没有填写订阅，首次在管理台添加后若提示控制接口尚未启动，请在套件中心停用再启用一次；此后新增/切换订阅无需重启。
+- 应用界面、登录页和提示文字统一为群晖文案。
+- 旧版 `wormhole-proxy.txt` / `state/proxy_subscription` 仅在首次迁移时读取，之后在管理台维护。
 
 ## 下载
 
-- `tg-syno-dl-2.0.0-0002-airport-x86_64.zip`：内含 SPK、安装指南、安装说明和 SHA256SUMS。
-- `tg-syno-dl-2.0.0-x86_64.spk`：可直接在群晖套件中心手动安装（版本 `2.0.0-0002`）。
+- `tg-syno-dl-2.0.0-0004-airport-x86_64.zip`：内含 SPK、README、安装与使用指南、安装说明和 SHA256SUMS。
+- `tg-syno-dl-2.0.0-x86_64.spk`：可直接在群晖套件中心手动安装（版本 `2.0.0-0004`）。
 
-## 主要改动
+## 主要功能
 
-- 安装/升级向导新增「机场订阅链接」。
+- 群晖安装/升级向导新增“机场订阅链接”。
 - 内置 mihomo 监听 `127.0.0.1:17890`，启动/停止由套件脚本管理。
-- 新装自动将下载器代理设为 `socks5://127.0.0.1:17890`；从原版升级后需在管理台手动改一次。
-- 默认共享文件夹的 `wormhole-proxy.txt`（一行订阅链接）可覆盖订阅；停用再启用套件生效。
+- 新装自动将下载器代理设为 `socks5://127.0.0.1:17890`；从旧版升级时，若下载器仍为直连会自动切换。
 - 支持 Clash Verge / Clash Meta / mihomo 能导入的 Clash 格式订阅。
+- 管理台内嵌 `MetaCubeX/metacubexd v1.281.1` 代理面板，相关许可文件随包附带。
 
 ## 注意
 
 - 只提供 x86_64 安装包；源码支持构建 x86_64 / arm64。
 - 订阅必须是 Clash 格式，base64 节点列表不会被解析。
-- 首次拉取订阅可能较慢，内置 mihomo 会自动重试；日志在 `/var/packages/tg-syno-dl/var/state/logs/mihomo.log`。
+- 订阅拉取失败时可在管理台点击“更新节点”重试；日志在 `/var/packages/tg-syno-dl/var/state/logs/app.log` 和 `mihomo.log`。
 - 不要把订阅链接、`wormhole-proxy.txt` 或任何机场凭据提交到仓库。
 
 ## 校验
 
-```text
-c3dba87cee025dca1587d9f2e86392e225f24066b63ea7b0f418dadc4f164cae  tg-syno-dl-2.0.0-x86_64.spk
-37f032b71c35babc37a3f7f862d2f97f99fe75c2f878ac501267bc8ca67e8357  群晖DSM7安装与使用指南.md
-dbe1294030de000552bdbb50c6af5f441abdfd4c9b220b52a0f18d832afe478e  安装说明-机场订阅增强版.txt
-```
-
-本次 Release zip 的 SHA-256：
+SPK：
 
 ```text
-5adcd99d447b717cbc78bfd1e9d2ca8e0fe8cd6f6700705a0a69bcb1e11984dd  tg-syno-dl-2.0.0-0002-airport-x86_64.zip
+4b86a3e522482ecf7c2d8fb02408dcf830931fe845515d660409a12bcfb32cf2  tg-syno-dl-2.0.0-x86_64.spk
 ```
+
+Release zip：
+
+```text
+b79b02cbe4c648b153d27a68286a52f8092735934d018d8e3642708101d9eedc  tg-syno-dl-2.0.0-0004-airport-x86_64.zip
+```
+
+zip 内另含 `SHA256SUMS.txt`（SPK、README、指南、安装说明）。

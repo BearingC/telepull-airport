@@ -165,7 +165,7 @@ async function reloadStatus() {
   <div class="stack">
     <div v-if="!wizard" class="page-head">
       <div>
-        <span class="eyebrow">飞牛应用 · 出站网络</span>
+        <span class="eyebrow">群晖套件 · 出站网络</span>
         <h2>网络与代理</h2>
       </div>
       <button type="button" :disabled="busy" @click="reloadStatus"><RefreshCw />刷新状态</button>
@@ -212,7 +212,7 @@ async function reloadStatus() {
             我确认此代理位于本机或局域网
           </label>
           <small>
-            {{ mode.toUpperCase() }} 上游代理将转发 Telegram MTProto 流量。请确认您信任此代理；与本机 Clash for fnos 同机部署可填 <code>127.0.0.1</code> 和 <code>7890</code>。
+            {{ mode.toUpperCase() }} 上游代理将转发 Telegram MTProto 流量。请确认您信任此代理；本套件内置 mihomo 监听 <code>127.0.0.1:17890</code>，在下方配置机场订阅后选择 SOCKS5 并填写 <code>127.0.0.1</code> + <code>17890</code> 即可使用。
           </small>
         </fieldset>
         <small v-else>当前将直接连接 Telegram 官方数据中心，不使用上游代理。</small>
