@@ -1,14 +1,14 @@
-# TG 视频下载器 · tg-fnos-dl (v2.0)
+# TG 视频下载器 · 群晖 DSM 7 机场订阅增强版 (v2.0)
 
-在飞牛 NAS 上同步 Telegram 频道、群组和收藏夹的视频，支持 **订阅级 `#标签` 白名单自动筛选与跨目录分流、收藏夹 `#标签` 遥控器、单链接随手下、消息通知与飞牛影视联动**。使用自己的 Telegram 账号授权，无需申请 `api_id` 或 `api_hash`。请只下载有权访问和保存的内容。
+在群晖 Synology DSM 7 上同步 Telegram 频道、群组和收藏夹的视频，支持 **订阅级 `#标签` 白名单自动筛选与跨目录分流、收藏夹 `#标签` 遥控器、单链接随手下、消息通知与群晖媒体库联动**。使用自己的 Telegram 账号授权，无需申请 `api_id` 或 `api_hash`。请只下载有权访问和保存的内容。
 
 **首次部署**建议先用少量测试视频走通 [安装与授权](#安装与授权)、[HTTPS 访问](#https-访问) 和 [实机验收](#phase-0-实机验收)，再开启大批量历史扫描。
 
-> **群晖 Synology DSM 7 用户**：现已支持群晖套件中心原生 `.spk` 手动安装包（`x86_64` / `arm64` 双架构，免 Docker），完整的群晖安装向导、共享文件夹「系统内部帐号」授权、群晖反向代理 WebSocket 配置与运维说明请参阅 **[《群晖 Synology DSM 7 安装与使用指南》(docs/synology-dsm7-guide.md)](docs/synology-dsm7-guide.md)**。
+> 本仓库当前发布群晖 DSM 7 `.spk`（Release 提供 x86_64；源码支持 x86_64 / arm64）。完整安装、共享文件夹授权、反向代理和运维说明见 **[《群晖 Synology DSM 7 安装与使用指南》](docs/synology-dsm7-guide.md)**。
 
 ## 机场订阅增强版（本仓库新增）
 
-本仓库基于上游 [Becat144/telepull](https://github.com/Becat144/telepull) v2.0.0（MIT）制作，原程序版权归原作者所有。当前增强适用于 **群晖 DSM 7 的 `.spk`**；fnOS `.fpk` 仍保持上游功能。
+本仓库基于上游 [Becat144/telepull](https://github.com/Becat144/telepull) v2.0.0（MIT）制作，原程序版权归原作者所有。当前增强适用于 **群晖 DSM 7 的 `.spk`**；上游其他平台的构建文件仍保留在仓库中，但本文档只介绍群晖版本。
 
 ### 下载
 
@@ -38,40 +38,37 @@
 - Vue 3 管理台通过 REST 和 WebSocket 访问 Go 服务。Vite 构建结果嵌入单个服务程序，无需在 NAS 上安装 Node.js、Python 或 Docker。
 - Go 服务管理单管理员登录、订阅轮询、历史扫描、任务队列与断点恢复。SQLite 保存设置、消息水位和下载索引，下载完成后校验产物，遇到同名异内容文件会保留已有文件。
 - 服务通过独立子进程调用固定版本的 `iyear/tdl v0.20.4`。控制与下载可共用一个会话，也能分别授权。系统 FFmpeg 可选，用于截帧生成本地封面。
-- 应用以专用用户运行。私有目录 `TRIM_PKGVAR` 存放 `db/app.db`、`secret.key`、`tdl_home/`、`tmp/` 和 `logs/app.log`。归档视频放在授权共享目录中。勿把私有目录加入媒体库或共享给其他用户。
+- 套件以群晖专用系统账号 `sc-tg-syno-dl` 运行。私有目录 `TRIM_PKGVAR` 存放 `db/app.db`、`secret.key`、`tdl_home/`、`tmp/` 和 `logs/app.log`。归档视频放在授权共享目录中。勿把私有目录加入媒体库或共享给其他用户。
 
 ## 安装与授权
 
-1. 目标系统为 fnOS 1.2.0 及以上。用 `uname -m` 确认硬件，`x86_64` 选择 `x86.fpk`，`aarch64` 选择 `arm.fpk`。两者都是 64 位包。检查 TCP 18880 空闲，系统具备 Bash、flock、setsid、realpath、curl 和常用 GNU 文件工具。
-2. 对照构建输出核验 SHA-256。在「应用中心 → 手动安装」选择对应安装包。本地未签名包可能触发未经验证提示，限测试设备使用。签名校验失败时请重新核实包来源与证书，参阅[官方安装指南](https://developer.fnnas.com/docs/quick-started/test-application/)。
-3. 在安装向导中设置独立的 Web 管理员强密码，UTF-8 编码最多 72 字节。代理可留空，或填写不含账号、密码的 `socks5://192.168.1.10:1080`、HTTP 或 HTTPS 代理地址，须含端口。带认证的代理请在管理台通过 HTTPS 配置。
-4. 启动应用。默认共享目录为 `tg-fnos-dl`。如需使用已有媒体目录，在「系统设置 → 应用 → TG 视频下载器 → 文件夹权限」授予目标目录读写权限，再给飞牛影视该目录的读取权限。重启下载器，在「系统设置 → 下载与归档」浏览、选择目录并保存。已有订阅请分别编辑目标，改变默认值不会搬迁旧文件。
-5. 启动脚本将 `TRIM_DATA_ACCESSIBLE_PATHS` 中的额外授权追加到 `TRIM_DATA_SHARE_PATHS`，保留默认共享目录在首位。若看不到目录，先核对授权、挂载状态和应用用户的写权限。符号链接不能绕过目录白名单。请勿对整个存储池开放写权限。
+1. 当前 Release 适用于群晖 DSM 7.0 / 7.1 / 7.2 及以上的 `x86_64` 机型。到本仓库 Releases 下载 `tg-syno-dl-2.0.0-x86_64.spk` 或完整 zip。
+2. 打开 DSM「套件中心 → 手动安装」选择 `.spk`。本地未签名包会提示“不包含数字签名”，确认继续即可。
+3. 安装向导填写：
+   - 初始管理员密码（1~72 字节）；
+   - 默认共享文件夹（默认 `tg-downloads`，不存在时由 DSM 创建）；
+   - 机场订阅链接（可选，Clash 格式；填写后内置 mihomo 自动启用）；
+   - 手动代理地址（与订阅链接二选一）。
+4. 安装完成后打开 `http://群晖IP:18880/` 登录管理台。首次使用建议先在「系统设置 → 网络与代理」确认代理为 `socks5://127.0.0.1:17890`（内置订阅时）或你填写的手动代理，并点“测试连通性”。
+5. 如需下载或归档到已有共享文件夹（如 `video`），在 DSM「控制面板 → 共享文件夹 → 编辑 → 权限」左上角切换为“系统内部帐号”，给 `sc-tg-syno-dl` 授予“可读写”，然后在套件中心停用再启用本套件。之后在下载器的“浏览”中即可选择该目录。
+6. 详细步骤、HTTPS 反向代理/WebSocket、FFmpeg、NFO 媒体库和故障排查见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)。
 
-在 NAS 上执行 `curl -fsS http://127.0.0.1:18880/api/health`，应返回版本、`engine_mode` 和 `engine_ready`。生产模式应为 `tdl` 且引擎就绪。HTTP 返回成功只代表服务可访问，仍需检查引擎状态及 Telegram 授权。
+在群晖上执行 `curl -fsS http://127.0.0.1:18880/api/health`，应返回版本、`engine_mode` 和 `engine_ready`。生产模式应为 `tdl` 且引擎就绪；HTTP 返回成功只代表服务可访问，仍需检查引擎状态及 Telegram 授权。
 
 ## HTTPS 访问
 
-桌面图标只对管理员可见，独立的 18880 端口仍需网络访问控制。**先在防火墙上限制直连，再输入密码、代理凭据或 Telegram 验证码。** 推荐使用 NAS 上的 HTTPS 反向代理，将独立域名的根路径转到 `http://127.0.0.1:18880`，仅允许受信网络或 VPN 访问。不要直接映射该端口到公网。
+不要把 `18880` 端口直接暴露到公网。推荐使用群晖内置反向代理：
 
-以下 Nginx 片段放在已配置可信证书的 HTTPS `server` 中。代理应覆盖客户端提供的转发协议，保留浏览器实际访问的主机和端口，并支持 WebSocket 升级。
+1. 打开「控制面板 → 登录门户 → 高级 → 反向代理服务器」新增规则；
+2. 来源填 HTTPS 域名和端口，目的地填 `HTTP / 127.0.0.1 / 18880`；
+3. 在「自定义标题」中添加 WebSocket；
+4. 把可信证书关联到该反向代理，保存后刷新管理台。
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:18880;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_read_timeout 3600s;
-    client_max_body_size 55m;
-}
-```
+完整步骤见[群晖 DSM 7 安装与使用指南第 4 节](docs/synology-dsm7-guide.md#4-第四步配置群晖内置-https-反向代理必看开启-websocket)。
 
-通过 `https://tg.example.com/` 独立打开管理台。检查会话 Cookie 带 `Secure`、`HttpOnly`，浏览器的 `/ws` 请求应返回 `101`。出现 403 时先核对 Host、Origin 和外部协议。桌面入口按设计使用 HTTP iframe，HTTPS 桌面可能拦截混合内容，此时直接使用 HTTPS 独立窗口。需要内嵌时在「系统设置 → 管理安全 → 飞牛内嵌访问」逐行添加确切的桌面来源，如 `https://nas.example.com:5667`，不带路径。此设置只控制 CSP，无法解除浏览器的混合内容或跨站 Cookie 限制。
-
-自行运行 `serve` 时，也可以同时设置 `TLS_CERT_FILE` 与 `TLS_KEY_FILE` 启用内置 HTTPS。`TLS_AUTO_SELF_SIGNED=true` 仅适合临时测试。原生包的桌面入口和本机健康检查按 HTTP 配套，默认使用反代终止 TLS。
+- 如果漏配 WebSocket，扫码状态和下载实时网速推送可能无法建立连接。
+- 防火墙只应允许局域网、VPN 或反向代理访问管理端口。
+- 不要将私有数据目录 `/var/packages/tg-syno-dl/var/state` 暴露到共享目录或公网。
 
 ## 登录、账号画像与队列调度
 
@@ -92,19 +89,19 @@ location / {
 
 1. **订阅级 `#标签` 自动下载与跨目录分流**：
    - 在「订阅源 → 编辑与标签」中，支持将接收策略切换为 **「白名单模式：仅下载命中 `#标签` 规则的视频」**，或配置黑名单排除 `#标签`（如 `#广告`、`#预告`）。
-   - 每条分流规则支持 `OR / AND / NOT` 标签组合、关键词叠加、**跨已授权共享目录直投**、独立覆盖飞牛影视布局（剧集/电影/平铺）、自动高优置顶，以及同存储卷硬链接多分类归档（零额外磁盘占用）。
+   - 每条分流规则支持 `OR / AND / NOT` 标签组合、关键词叠加、**跨已授权共享目录直投**、独立覆盖群晖媒体库布局（剧集/电影/平铺）、自动高优置顶，以及同存储卷硬链接多分类归档（零额外磁盘占用）。
    - 编辑订阅时可点击 **「嗅探频道 `#标签`」** 从最近消息高频标签气泡云中一键点选建规则，并用 **「试跑预览」** 核对真实落盘路径示例；已下载存量文件支持先预览移动清单再一键整理。
 2. **收藏夹 `#标签` 遥控器**：
    - 订阅个人「收藏夹 Saved Messages」并启用遥控器后，手机转发他人视频无法附带文字时，只需先在收藏夹发一条纯文本（如 `#纪录片`），接下来指定时间窗（默认 10 分钟）内连续转发的无标签视频会自动继承该标签并分类入库（发送 `#结束` 立即重置）。
 3. **单链接「随手下」与快捷指令 API**：
    - 顶部栏常驻 **「链接下载」** 按钮，粘贴单条或多条 `https://t.me/频道名/123` 或 `https://t.me/c/频道ID/78` 链接即可解析视频/合集并入队。
-   - 在「系统设置 → 管理安全」可生成仅限入队权限的 **快捷下载 API 令牌**，供 iOS 快捷指令 / 手机端通过 `POST /api/quick-download/webhook`（携带 `Authorization: Bearer <令牌>`）一键推送链接到飞牛。
+   - 在「系统设置 → 管理安全」可生成仅限入队权限的 **快捷下载 API 令牌**，供 iOS 快捷指令 / 手机端通过 `POST /api/quick-download/webhook`（携带 `Authorization: Bearer <令牌>`）一键推送链接到群晖。
 4. **消息推送与媒体库刷新回调**：
    - 在「系统设置 → 通知与联动」支持配置 **Telegram Bot 推送**（可复用应用代理）、**飞书 / 企业微信 / Bark / 通用 JSON Webhook**（支持入库批次汇总防刷屏与空间不足/掉线/限流告警），以及入库后自动触发 Emby / Jellyfin / 自定义媒体库刷新 Webhook。
 
-## 飞牛影视媒体库
+## 群晖媒体库（Video Station / Jellyfin / Emby / Plex）
 
-建议按布局分开建库，媒体库根目录选频道文件夹的上一级。给飞牛影视读取权限后，在媒体库中优先使用本地 NFO 与图片，关闭可能覆盖自定义标题和封面的在线刮削，再重新扫描。
+建议按布局分开建库，媒体库根目录选频道文件夹的上一级。给群晖媒体服务器（Video Station / Jellyfin / Emby / Plex）读取权限后，在媒体库中优先使用本地 NFO 与图片，关闭可能覆盖自定义标题和封面的在线刮削，再重新扫描。
 
 | 下载器布局 | 默认视频相对路径示例 | 建库方式与本地元数据 |
 | --- | --- | --- |
@@ -112,27 +109,28 @@ location / {
 | 独立影片 `movie` | `旅行/2026-01-02_海边_42/2026-01-02_海边_42.mp4` | 电影库。每片一个目录，读取同名 NFO、`poster.jpg` 和 `fanart.jpg` |
 | 平铺视频 `flat` | `旅行/海边_42.mp4` | 按文件夹浏览或使用本地视频库，读取同名 NFO 和 `-poster.jpg`，适合短视频 |
 
-多段视频会附加分段编号。模板仅控制文件名，可用 `{channel}`、`{category}`、`{tag}`、`{filename}`、`{year}`、`{month}`、`{date}`、`{title}`、`{msg_id}`、`{part}`、`{ext}`，扩展名放在末尾。命中的分类规则与原始 `#标签` 会自动写入 `.nfo` 的 `<genre>` 与 `<tag>`，方便在飞牛影视中按类型筛选。保留默认剧集模板有助于识别季集号。FFmpeg 缺失时仍可写入 NFO。可在下载与归档设置中指定可信、可执行且非全局可写的 FFmpeg 绝对路径，再重建媒体资源。
+多段视频会附加分段编号。模板仅控制文件名，可用 `{channel}`、`{category}`、`{tag}`、`{filename}`、`{year}`、`{month}`、`{date}`、`{title}`、`{msg_id}`、`{part}`、`{ext}`，扩展名放在末尾。命中的分类规则与原始 `#标签` 会自动写入 `.nfo` 的 `<genre>` 与 `<tag>`，方便在群晖媒体库中按类型筛选。保留默认剧集模板有助于识别季集号。FFmpeg 缺失时仍可写入 NFO。可在下载与归档设置中指定可信、可执行且非全局可写的 FFmpeg 绝对路径，再重建媒体资源。
 
 ## Phase 0 实机验收
 
-在两种架构的目标 NAS 上分别运行。以应用专用用户打开 Bash，确认路径与安装实例对应。以下示例通过飞牛的 `target` 和 `var` 链接定位真实目录，**将共享路径替换为本机已授权的实际目录**。报告保存在应用私有目录，避免泄露到共享盘。
+在 x86_64 / arm64 的群晖上分别运行。通过 SSH 登录后，以套件用户 `sc-tg-syno-dl` 进入 Bash，确认路径与安装实例对应。以下示例使用群晖的套件目录，**将共享路径替换为本机已授权的实际目录**。报告保存在套件私有目录，避免泄露到共享盘。
 
 ```bash
 umask 077
-app=/var/apps/tg-fnos-dl
-export TRIM_APPDEST="$(realpath -e "$app/target")"
-export TRIM_PKGVAR="$(realpath -e "$app/var")"
-export TRIM_DATA_SHARE_PATHS="/vol1/tg-fnos-dl"
-export TDL_BIN="$TRIM_APPDEST/bin/tdl"
-cli="$TRIM_APPDEST/bin/tg-fnos-dl"
+app=/var/packages/tg-syno-dl
+export TRIM_PKGVAR="$(realpath -e "$app/var/state")"
+export TRIM_DATA_SHARE_PATHS="/volume1/tg-downloads"
+export TDL_BIN="$app/target/bin/tdl"
+cli="$app/target/bin/tg-fnos-dl"
 "$cli" version
 "$cli" verify-tdl --target "${TRIM_DATA_SHARE_PATHS%%:*}" --format markdown > "$TRIM_PKGVAR/phase0.md"
 ```
 
+以管理员 SSH 登录后，可先执行 `sudo -u sc-tg-syno-dl bash` 再运行以上命令；`TRIM_DATA_SHARE_PATHS` 请改为你实际授权给套件的共享目录。
+
 基础命令会探测 tdl 版本与隔离环境、FFmpeg、进程组、目标目录防覆盖发布及日志脱敏，输出含 **18 项**检查的报告。不指定 `--target` 且没有共享路径时只会测试临时目录。可附加 `--ffmpeg /usr/bin/ffmpeg --sample /实际路径/样本.mp4`，或使用 `--raw /实际路径/export.json` 核验本地导出样本。全部参数见 `"$cli" verify-tdl --help`。
 
-**在线样本需要先登录控制会话，再从应用中心停服**，避免与服务争用会话锁。把示例数字替换为已授权频道的原始正整数 ID 和视频消息 ID。验收进程会使用 `control` 会话。需要代理时通过下面的隐藏输入设置，勿将凭据写入命令历史。
+**在线样本需要先登录控制会话，再从套件中心停用本套件**，避免与服务争用会话锁。把示例数字替换为已授权频道的原始正整数 ID 和视频消息 ID。验收进程会使用 `control` 会话。需要代理时通过下面的隐藏输入设置，勿将凭据写入命令历史。
 
 ```bash
 read -rsp '验收代理地址，直连请留空 ' VERIFY_TDL_PROXY
@@ -146,11 +144,11 @@ unset VERIFY_TDL_PROXY
 echo "验收退出码 $result"
 ```
 
-`--raw` 与 `--peer` 互斥。每个对话最多一条下载样本，总计最多 4 条、128 MiB，测试批次结束会清理样本。测试后从应用中心重新启动服务。
+`--raw` 与 `--peer` 互斥。每个对话最多一条下载样本，总计最多 4 条、128 MiB，测试批次结束会清理样本。测试后从套件中心重新启用本套件。
 
 - `NO-GO` 或 `failed` 表示探测失败。`PENDING`、`partial` 和 `manual` 表示仍有人工验证项，`degraded` 表示功能降级。默认退出码为零不能代替完整验收。`--strict` 会在仍需人工核验时返回非零。
 - 按报告逐项补齐证据，尤其是安装向导与启停、重启保留登录、双会话并行、跨盘防覆盖、异常中断恢复、HTTPS 与 WebSocket、脱敏巡检，以及禁止直连后的真实代理导出与下载。记录系统版本、架构、命令、样本和结果，移除敏感信息。
-- 逐任务完成状态、原子防覆盖、凭据保密或账号与消息身份有任何一项无法确认时，停止生产部署。完整标准见[设计文档第 10 章](docs/superpowers/specs/2026-12-12-fnos-telegram-video-downloader-design.md)。
+- 逐任务完成状态、原子防覆盖、凭据保密或账号与消息身份有任何一项无法确认时，停止生产部署。更多运维与故障排查见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)。
 
 ## 本地开发与 Mock 模式
 
@@ -187,29 +185,9 @@ go run ./cmd/server serve
 
 打开 `http://127.0.0.1:18880/` 设置开发密码。Mock 内置演示频道、群组和收藏夹，无需连接 Telegram。默认生成模拟字节，验证真实截帧前可设置 `MOCK_VIDEO_PATH` 为本机 MP4 绝对路径，`MOCK_VIDEO_DURATION_SEC` 为实际秒数。另开终端执行 `npm --prefix web run dev` 可使用 Vite 热更新，`/api` 和 `/ws` 会转发到 18880。
 
-## 构建双架构安装包
+## 构建群晖 DSM 7 安装包（`.spk`）
 
-在构建机准备 Python 3.9+、curl、Go、Node.js 与 npm。首次运行 `npm --prefix web ci` 和 `go mod download`。两个入口共享 `scripts/build_fpk.py`，无需额外 Python 包。建议将[官方 fnpack](https://developer.fnnas.com/docs/cli/fnpack/) 放入 PATH。
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-fpk.ps1 -Arch all
-powershell -ExecutionPolicy Bypass -File scripts/build-fpk.ps1 -Arch arm -Version 2.0.0 -TdlCacheDir D:\tdl-cache
-```
-
-```bash
-bash scripts/build-fpk.sh --arch all
-bash scripts/build-fpk.sh --arch x86 --version 2.0.0 --tdl-cache-dir /opt/tdl-cache
-```
-
-- `x86` 对应 Linux amd64，`arm` 对应 Linux arm64，默认 `all`、版本 `2.0.0`。脚本先做 Vue 类型检查和构建，再交叉编译静态服务，写入版本、Git 提交号和 UTC 构建时间。
-- 默认缓存为 `dist/tdl-cache/v0.20.4/`。离线构建时预装前端依赖、预热 Go 模块缓存，并将 `tdl_Linux_64bit.tar.gz` 和 `tdl_Linux_arm64.tar.gz` 原样放入指定缓存目录。已有文件也会强制校验 SHA-256，校验失败时需替换对应文件。
-- 暂存目录为 `dist/stage-x86/` 与 `dist/stage-arm/`，每次重新生成。结果为 `dist/tg-fnos-dl-2.0.0-x86.fpk` 和 `dist/tg-fnos-dl-2.0.0-arm.fpk`。构建日志包含精确字节数与 SHA-256。时间戳会使不同构建的摘要变化。
-- 有 `fnpack` 时调用官方构建命令。未配置开发者证书时使用支持 `--nosign` 的版本进行本地调试。Windows 下未签名包会重写 Linux 执行权限。缺少 `fnpack` 时按同样的双层压缩结构生成未签名包，外层清单校验内层 `app.tgz`。
-- **未签名包仅供本地测试。** 正式发布请在 Linux 上按[飞牛签名指南](https://developer.fnnas.com/docs/quick-started/app-signing/)配置证书后重新构建并实机复测。也可以在 Linux 上从已准备好执行权限的暂存目录运行 `fnpack build --directory dist/stage-x86` 或 `fnpack build --directory dist/stage-arm`。请勿修改签名后的包。
-
-### 构建群晖 DSM 7 双架构安装包 (`.spk`)
-
-与飞牛 `.fpk` 共用 `dist/tdl-cache/v0.20.4/` 缓存。本增强分支还会下载并校验 `MetaCubeX/mihomo v1.19.35`，缓存位于 `dist/mihomo-cache/v1.19.35/`；离线构建时把对应的 `.gz` 原样放进该目录即可。生成 `dist/tg-syno-dl-2.0.0-x86_64.spk` 与 `dist/tg-syno-dl-2.0.0-arm64.spk`，详见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)：
+在构建机准备 Python 3.9+、curl、Go 1.22+、Node.js 20+ 与 npm。首次运行 `npm --prefix web ci` 和 `go mod download`。本仓库为群晖分支，以下只说明 SPK 构建；上游其他平台的构建文件仍保留在仓库中，但不在本 README 展开。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Version 2.0.0 -Build 0002
@@ -219,26 +197,25 @@ powershell -ExecutionPolicy Bypass -File scripts/build-spk.ps1 -Arch all -Versio
 bash scripts/build-spk.sh --arch all --version 2.0.0 --build 0002
 ```
 
-构建脚本同时检查 `bin/mihomo` 的 0755 权限、`THIRD_PARTY_LICENSES/mihomo-LICENSE` 以及 `WIZARD_UIFILES/upgrade_uifile`。
+- `-Arch all` 生成 x86_64 和 arm64 两个 SPK；当前 Release 只提供 x86_64。
+- 构建脚本会执行前端类型检查/构建、交叉编译 Go 服务，校验 `iyear/tdl v0.20.4` 和 `MetaCubeX/mihomo v1.19.35` 的 SHA-256（缓存目录为 `dist/tdl-cache/v0.20.4/` 和 `dist/mihomo-cache/v1.19.35/`），并生成多分辨率图标。
+- 结果位于 `dist/tg-syno-dl-2.0.0-x86_64.spk` 与 `dist/tg-syno-dl-2.0.0-arm64.spk`。
+- 构建脚本同时检查 `bin/mihomo` 的 0755 权限、`THIRD_PARTY_LICENSES/mihomo-LICENSE` 以及 `WIZARD_UIFILES/upgrade_uifile`。
+- 详细构建与安装说明见[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)。
 
 ## 运维与恢复
 
 首次启动会消费并删除权限为 `0600` 的 `init.json`。管理员密码以 bcrypt 哈希保存，代理凭据通过主密钥加密。已有管理员不会被安装向导覆盖。生产环境缺失初始化信息时不会开放网页初始化入口。
 
-忘记密码时，以应用专用用户按实机验收示例设置路径，停服后在 Bash 中执行以下命令，随后重启。旧登录会话会失效。
+私有数据目录为 `/var/packages/tg-syno-dl/var/state`，默认共享文件夹为 `tg-downloads`（或安装时指定的名称）。升级或卸载前，请在套件中心停用本套件，并完整备份 `var/state`，尤其是数据库、密钥和 Telegram 会话。
 
-```bash
-read -rsp '新管理员密码 ' newpw
-echo
-printf '%s\n' "$newpw" | "$cli" reset-password --stdin
-unset newpw
-```
+忘记 Web 管理员密码时，先在套件中心停用本套件，再按[群晖 DSM 7 安装与使用指南](docs/synology-dsm7-guide.md)的“忘记密码”章节执行 SSH 重置命令，或使用套件目录中的 `tg-fnos-dl reset-password --stdin`。旧登录会话会失效。
 
-升级或卸载前先停服并安全备份整个私有目录，尤其是数据库、密钥和 Telegram 会话。卸载时按飞牛选项决定是否保留应用数据。应用卸载脚本不会主动删除共享目录内的视频、封面或 NFO。若启动失败，先检查端口、`logs/app.log`、目录挂载和执行权限。
+卸载套件不会主动删除共享文件夹内的视频、封面或 NFO；套件数据是否保留以 DSM 套件中心的提示为准。若启动失败，先检查端口 `18880`、`/var/packages/tg-syno-dl/var/state/logs/app.log`、目录挂载、共享文件夹权限和执行权限。
 
 ## 第三方开源许可
 
-安装包附带未经修改的 [iyear/tdl v0.20.4](https://github.com/iyear/tdl/releases/tag/v0.20.4)，适用 GNU AGPL v3。见[完整许可文本](fpk/THIRD_PARTY_LICENSES/tdl-LICENSE)、[版本、校验和及源码提供说明](fpk/THIRD_PARTY_LICENSES/NOTICE.txt)和[对应版本源码](https://github.com/iyear/tdl/tree/v0.20.4)。安装后也可在 `target/THIRD_PARTY_LICENSES/` 查阅。
+安装包附带未经修改的 [iyear/tdl v0.20.4](https://github.com/iyear/tdl/releases/tag/v0.20.4)，适用 GNU AGPL v3。见[完整许可文本](spk/THIRD_PARTY_LICENSES/tdl-LICENSE)、[版本、校验和及源码提供说明](spk/THIRD_PARTY_LICENSES/NOTICE.txt)和[对应版本源码](https://github.com/iyear/tdl/tree/v0.20.4)。安装后也可在 `/var/packages/tg-syno-dl/target/THIRD_PARTY_LICENSES/` 查阅。
 
 对外分发前须按实际分发方式履行许可义务，保留声明，确保接收者可获取完整对应源码及所需构建脚本。网络分发时在安装包下载处提供清晰、持续有效且不另收费的源码获取方式。若修改 tdl 并提供网络交互，还需核对第 13 条的远程用户源码提供要求。
 

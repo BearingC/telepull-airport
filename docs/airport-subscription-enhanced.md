@@ -1,6 +1,6 @@
 # 机场订阅增强版说明（群晖 DSM 7）
 
-本增强基于上游 `telepull v2.0.0`，在群晖 `.spk` 中加入内置 [mihomo](https://github.com/MetaCubeX/mihomo) v1.19.35，用于直接使用 Clash 格式的机场订阅。原 `tg-fnos-dl` 主程序与 `tdl` 二进制未修改；飞牛 `.fpk` 仍为上游功能。
+本增强基于上游 `telepull v2.0.0`，在群晖 `.spk` 中加入内置 [mihomo](https://github.com/MetaCubeX/mihomo) v1.19.35，用于直接使用 Clash 格式的机场订阅。原 `tg-fnos-dl` 主程序与 `tdl` 二进制未修改；上游其他平台的构建文件仍保留在仓库中，本文档只介绍群晖版本。
 
 ## 下载与适用系统
 

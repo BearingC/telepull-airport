@@ -5,7 +5,7 @@ TG 视频下载器 · 机场订阅增强版（x86_64，套件版本 2.0.0-0002�
 - 在上游 telepull v2.0.0（MIT）基础上，为群晖 SPK 内置 mihomo v1.19.35（linux-amd64-compatible）。
 - 安装/升级时可以直接填写 Clash Verge / Clash Meta / mihomo 能用的机场订阅链接。
 - mihomo 只监听本机 127.0.0.1:17890，下载器通过 socks5://127.0.0.1:17890 访问 Telegram。
-- 未修改原下载器主程序和 tdl；飞牛 FPK 仍保持上游功能。
+- 未修改原下载器主程序和 tdl；本包只针对群晖 DSM 7，其他平台构建文件保留在仓库中。
 
 二、全新安装
 1. 套件中心 → 手动安装 → 选择 tg-syno-dl-2.0.0-x86_64.spk。
