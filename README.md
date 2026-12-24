@@ -1,5 +1,7 @@
 # TG 视频下载器 · 群晖 DSM 7 机场订阅增强版 (v2.0)
 
+> **改编说明**：本教程是改编的，原作者是 [Becat144/telepull](https://github.com/Becat144/telepull)。原作者仓库：https://github.com/Becat144/telepull。感谢原作者的开源工作。
+
 在群晖 Synology DSM 7 上同步 Telegram 频道、群组和收藏夹的视频，支持 **订阅级 `#标签` 白名单自动筛选与跨目录分流、收藏夹 `#标签` 遥控器、单链接随手下、消息通知与群晖媒体库联动**。使用自己的 Telegram 账号授权，无需申请 `api_id` 或 `api_hash`。请只下载有权访问和保存的内容。
 
 **首次部署**建议先用少量测试视频走通 [安装与授权](#安装与授权)、[HTTPS 访问](#https-访问) 和 [实机验收](#phase-0-实机验收)，再开启大批量历史扫描。
