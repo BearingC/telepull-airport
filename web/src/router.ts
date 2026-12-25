@@ -16,7 +16,7 @@ export const navigation = [
   { path:'/sources', name:'订阅源', icon:Radio, component:Sources },
   { path:'/scans', name:'历史扫描', icon:History, component:Scans },
   { path:'/settings', name:'系统设置', icon:Settings2, component:Settings },
-  { path:'/telegram-accounts', name:'Telegram 账号池', icon:CircleUserRound, component:TelegramAccounts },
+  { path:'/telegram-accounts', name:'TG 账号切换', icon:CircleUserRound, component:TelegramAccounts },
   { path:'/proxy', name:'代理面板', icon:Globe, component:ProxyPanel },
   { path:'/logs', name:'运行日志', icon:FileText, component:Logs },
 ]

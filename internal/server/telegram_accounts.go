@@ -23,7 +23,7 @@ import (
 
 const (
 	telegramAccountsKey          = "telegram_accounts"
-	telegramPoolEnabledKey       = "telegram_account_pool_enabled"
+	activeTelegramAccountKey     = "active_telegram_account_id"
 	telegramPrimaryAccountID     = "primary"
 	telegramAccountNamespaceBase = "acct_"
 	telegramPoolLimit            = 16
@@ -51,8 +51,10 @@ type telegramAccount struct {
 
 type telegramAccountView struct {
 	telegramAccount
-	InPool    bool `json:"in_pool"`
-	LoggingIn bool `json:"logging_in"`
+	Active      bool `json:"active"`
+	LoggingIn   bool `json:"logging_in"`
+	Sources     int  `json:"sources"`
+	ActiveTasks int  `json:"active_tasks"`
 }
 
 type telegramAccountInput struct {
@@ -139,7 +141,7 @@ func (s *Server) loadTelegramAccounts() error {
 		if acc.Name == "" {
 			acc.Name = "主账号"
 			if !acc.Primary {
-				acc.Name = "下载账号"
+				acc.Name = "账号"
 			}
 			dirty = true
 		}
@@ -166,6 +168,12 @@ func (s *Server) loadTelegramAccounts() error {
 	primary.Namespace = "control"
 	primary.Primary = true
 	primary.Enabled = true
+	for i := range accounts {
+		if !accounts[i].Enabled {
+			accounts[i].Enabled = true
+			dirty = true
+		}
+	}
 
 	var boundID int64
 	if row, err := s.db.Setting("bound_telegram_user_id"); err == nil {
@@ -199,9 +207,12 @@ func (s *Server) loadTelegramAccounts() error {
 	}
 
 	s.telegramAccounts = accounts
-	s.telegramPoolEnabled = true
-	if row, err := s.db.Setting(telegramPoolEnabledKey); err == nil {
-		s.telegramPoolEnabled = row.Value != "false"
+	s.activeAccountID = telegramPrimaryAccountID
+	if row, err := s.db.Setting(activeTelegramAccountKey); err == nil {
+		id := strings.TrimSpace(row.Value)
+		if s.findTelegramAccountByIDLocked(id) != nil {
+			s.activeAccountID = id
+		}
 	}
 	if dirty {
 		parent := s.ctx
@@ -217,6 +228,43 @@ func (s *Server) loadTelegramAccounts() error {
 	return nil
 }
 
+func (s *Server) recordActiveAccountProbeLocked(info engine.AccountInfo) {
+	if info.UserID <= 0 {
+		return
+	}
+	acc := s.activeTelegramAccountLocked()
+	if acc == nil {
+		return
+	}
+	now := time.Now().Unix()
+	acc.UserID = info.UserID
+	if info.DisplayName != "" {
+		acc.DisplayName = info.DisplayName
+	}
+	if info.Username != "" {
+		acc.Username = info.Username
+	}
+	if info.IsPremium != nil {
+		v := *info.IsPremium
+		acc.IsPremium = &v
+	}
+	if info.PrimaryDC > 0 {
+		acc.PrimaryDC = info.PrimaryDC
+	}
+	acc.Online = true
+	acc.LastError = ""
+	acc.CheckedAt = now
+	acc.UpdatedAt = now
+	if s.ctx != nil {
+		if err := s.saveTelegramAccountsLocked(s.ctx); err != nil {
+			s.audit("telegram_accounts", err)
+		}
+	}
+	if acc.Primary {
+		s.recordAccountProbe(info)
+	}
+}
+
 func (s *Server) saveTelegramAccountsLocked(ctx context.Context) error {
 	plain, err := json.Marshal(s.telegramAccounts)
 	if err != nil {
@@ -229,16 +277,6 @@ func (s *Server) saveTelegramAccountsLocked(ctx context.Context) error {
 	value := base64.StdEncoding.EncodeToString(enc)
 	return s.db.Write(ctx, func(tx *store.Tx) error {
 		return tx.SaveSetting(store.Setting{Key: telegramAccountsKey, Encrypted: true, Value: value})
-	})
-}
-
-func (s *Server) saveTelegramPoolEnabledLocked(ctx context.Context, enabled bool) error {
-	value := "false"
-	if enabled {
-		value = "true"
-	}
-	return s.db.Write(ctx, func(tx *store.Tx) error {
-		return tx.SaveSetting(store.Setting{Key: telegramPoolEnabledKey, Value: value})
 	})
 }
 
@@ -270,133 +308,156 @@ func (s *Server) primaryTelegramAccountLocked() *telegramAccount {
 	return nil
 }
 
-func (s *Server) downloadPoolAccountsLocked() []engine.DownloadPoolAccount {
-	if !s.telegramPoolEnabled {
-		return nil
+func (s *Server) activeTelegramAccountLocked() *telegramAccount {
+	if acc := s.findTelegramAccountByIDLocked(s.activeAccountID); acc != nil {
+		return acc
 	}
-	pool := make([]engine.DownloadPoolAccount, 0, len(s.telegramAccounts))
+	return s.primaryTelegramAccountLocked()
+}
+
+func (s *Server) activeTelegramAccountByUserIDLocked(userID int64) *telegramAccount {
 	for i := range s.telegramAccounts {
-		acc := &s.telegramAccounts[i]
-		if acc.Primary || !acc.Enabled || !isPoolTelegramNamespace(acc.Namespace) {
-			continue
-		}
-		pool = append(pool, engine.DownloadPoolAccount{ID: acc.ID, Namespace: acc.Namespace, UserID: acc.UserID})
-	}
-	return pool
-}
-
-func sameDownloadPool(a, b []engine.DownloadPoolAccount) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Namespace != b[i].Namespace || a[i].UserID != b[i].UserID {
-			return false
+		if s.telegramAccounts[i].UserID == userID && s.telegramAccounts[i].UserID != 0 {
+			return &s.telegramAccounts[i]
 		}
 	}
-	return true
+	return nil
 }
 
-// rebindTelegramPool 在账号池设置变化后重新绑定主账号。调用方不能在持有 s.mu 时调用。
-func (s *Server) rebindTelegramPool(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.flow != nil {
-		return errBusy
+func (s *Server) activeAccountUserIDLocked() int64 {
+	if s.sessions != nil {
+		return s.sessions.UserID()
 	}
-	if s.ctx.Err() != nil {
-		return s.ctx.Err()
+	if acc := s.activeTelegramAccountLocked(); acc != nil {
+		return acc.UserID
 	}
-	s.stopWorkers()
-	return s.bind()
+	return 0
 }
 
-func (s *Server) telegramAccountViewLocked(account *telegramAccount, pool map[string]bool) telegramAccountView {
+func (s *Server) activeAccountNamespaceLocked() string {
+	acc := s.activeTelegramAccountLocked()
+	if acc == nil || acc.Primary {
+		return "control"
+	}
+	return acc.Namespace
+}
+
+func (s *Server) activeAccountIsPrimaryLocked() bool {
+	acc := s.activeTelegramAccountLocked()
+	return acc == nil || acc.Primary
+}
+
+func (s *Server) currentAccountUserID() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.activeAccountUserIDLocked()
+}
+
+func (s *Server) currentAccountNamespace() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.activeAccountNamespaceLocked()
+}
+
+func (s *Server) saveActiveTelegramAccountLocked(ctx context.Context, id string) error {
+	return s.db.Write(ctx, func(tx *store.Tx) error {
+		return tx.SaveSetting(store.Setting{Key: activeTelegramAccountKey, Value: id})
+	})
+}
+
+func (s *Server) telegramAccountViewLocked(account *telegramAccount) telegramAccountView {
 	view := telegramAccountView{telegramAccount: *account}
+	active := s.activeTelegramAccountLocked()
+	view.Active = active != nil && active.ID == account.ID
 	if account.Primary {
 		view.Namespace = "control"
 		view.Primary = true
 		view.Enabled = true
+	}
+	if view.Active {
 		view.Online = s.sessions != nil
-		view.InPool = s.sessions != nil
-		view.LoggingIn = s.flow != nil && s.flow.accountID == "" && (s.flow.namespace == "control" || s.flow.namespace == "download")
+		view.LoggingIn = s.flow != nil && (s.flow.accountID == account.ID || account.Primary && s.flow.accountID == "")
 		if s.sessions != nil {
 			view.UserID = s.sessions.UserID()
-		} else if row, err := s.db.Setting("bound_telegram_user_id"); err == nil {
-			if id, e := strconv.ParseInt(strings.TrimSpace(row.Value), 10, 64); e == nil {
-				view.UserID = id
+			if account.Primary {
+				prof := s.activeStoredProfileLocked(view.UserID)
+				view.DisplayName = prof.DisplayName
+				view.Username = prof.Username
+				view.PrimaryDC = prof.PrimaryDC
+				if prof.AutoPremium != nil {
+					v := *prof.AutoPremium
+					view.IsPremium = &v
+				} else if prof.ManualPremium != nil {
+					v := *prof.ManualPremium
+					view.IsPremium = &v
+				}
 			}
-		}
-		prof := s.readStoredProfile(view.UserID)
-		if s.sessions != nil {
-			acc := s.sessions.Account()
-			if prof.DisplayName == "" {
-				prof.DisplayName = acc.DisplayName
-			}
-			if prof.Username == "" {
-				prof.Username = acc.Username
-			}
-			if acc.IsPremium != nil {
-				prof.AutoPremium = acc.IsPremium
-			}
-			if prof.PrimaryDC == 0 {
-				prof.PrimaryDC = acc.PrimaryDC
-			}
-		}
-		view.DisplayName = prof.DisplayName
-		view.Username = prof.Username
-		view.PrimaryDC = prof.PrimaryDC
-		if prof.AutoPremium != nil {
-			v := *prof.AutoPremium
-			view.IsPremium = &v
-		} else if prof.ManualPremium != nil {
-			v := *prof.ManualPremium
-			view.IsPremium = &v
 		}
 		if !view.Online && s.sessionError != "" {
 			view.LastError = s.sessionError
+		} else if view.Online {
+			view.LastError = ""
 		}
-		return view
+	} else {
+		view.Online = account.Online
+		view.LoggingIn = s.flow != nil && s.flow.accountID == account.ID
 	}
-	view.InPool = s.sessions != nil && view.Enabled && pool[view.Namespace]
-	view.LoggingIn = s.flow != nil && s.flow.accountID == view.ID
+	if view.UserID > 0 {
+		if n, e := s.db.SourceCountForAccount(view.UserID); e == nil {
+			view.Sources = n
+		}
+		if n, e := s.db.ActiveTaskCountForAccount(view.UserID); e == nil {
+			view.ActiveTasks = n
+		}
+	}
 	return view
 }
 
 func (s *Server) telegramAccountsResponseLocked() M {
-	poolMap := map[string]bool{}
-	if s.sessions != nil {
-		for _, ns := range s.sessions.DownloadPoolNamespaces() {
-			poolMap[ns] = true
-		}
-	}
 	items := make([]telegramAccountView, 0, len(s.telegramAccounts))
 	for i := range s.telegramAccounts {
-		items = append(items, s.telegramAccountViewLocked(&s.telegramAccounts[i], poolMap))
+		items = append(items, s.telegramAccountViewLocked(&s.telegramAccounts[i]))
 	}
+	active := s.activeTelegramAccountLocked()
+	activeID := ""
+	if active != nil {
+		activeID = active.ID
+	}
+	primary := s.activeAccountIsPrimaryLocked()
 	return M{
-		"items":          items,
-		"pool_enabled":   s.telegramPoolEnabled,
-		"primary_online": s.sessions != nil,
-		"primary_dual":   s.dual,
+		"items":                    items,
+		"active_account_id":        activeID,
+		"active_online":            s.sessions != nil,
+		"active_primary":           primary,
+		"active_control_namespace": s.activeAccountNamespaceLocked(),
+		"dual_session":             primary && s.dual,
+		"primary_online":           s.sessions != nil,
+		"primary_dual":             primary && s.dual,
 	}
 }
 
-func (s *Server) probeExtraTelegramAccounts(ctx context.Context) {
+func (s *Server) probeTelegramAccounts(ctx context.Context) {
 	s.mu.RLock()
+	activeID := ""
+	if active := s.activeTelegramAccountLocked(); active != nil {
+		activeID = active.ID
+	}
 	loginID := ""
 	if s.flow != nil {
 		loginID = s.flow.accountID
 	}
-	extras := make([]telegramAccount, 0, len(s.telegramAccounts))
+	accounts := make([]telegramAccount, 0, len(s.telegramAccounts))
 	for _, acc := range s.telegramAccounts {
-		if acc.Primary || !isPoolTelegramNamespace(acc.Namespace) || acc.ID == loginID {
+		if acc.ID == activeID || acc.ID == loginID {
 			continue
 		}
-		extras = append(extras, acc)
+		if !acc.Primary && !isPoolTelegramNamespace(acc.Namespace) {
+			continue
+		}
+		accounts = append(accounts, acc)
 	}
 	s.mu.RUnlock()
-	if len(extras) == 0 {
+	if len(accounts) == 0 {
 		return
 	}
 
@@ -405,8 +466,8 @@ func (s *Server) probeExtraTelegramAccounts(ctx context.Context) {
 		info engine.AccountInfo
 		err  error
 	}
-	results := make(chan probeResult, len(extras))
-	for _, acc := range extras {
+	results := make(chan probeResult, len(accounts))
+	for _, acc := range accounts {
 		acc := acc
 		go func() {
 			probeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
@@ -415,8 +476,8 @@ func (s *Server) probeExtraTelegramAccounts(ctx context.Context) {
 			results <- probeResult{id: acc.ID, info: info, err: err}
 		}()
 	}
-	updates := make([]probeResult, 0, len(extras))
-	for range extras {
+	updates := make([]probeResult, 0, len(accounts))
+	for range accounts {
 		updates = append(updates, <-results)
 	}
 
@@ -426,50 +487,50 @@ func (s *Server) probeExtraTelegramAccounts(ctx context.Context) {
 	now := time.Now().Unix()
 	for _, update := range updates {
 		acc := s.findTelegramAccountByIDLocked(update.id)
-		if acc == nil || acc.Primary {
+		if acc == nil {
 			continue
 		}
 		online := update.err == nil && update.info.Online && update.info.UserID > 0
+		lastError := ""
+		if update.err != nil {
+			lastError = redact.RedactString(update.err.Error())
+		} else if !online {
+			lastError = "会话未登录或已失效"
+		} else if acc.UserID > 0 && acc.UserID != update.info.UserID {
+			online = false
+			lastError = "会话账号与工作区不一致"
+		}
 		if acc.Online != online {
 			acc.Online = online
 			changed = true
 		}
-		if update.err != nil {
-			msg := redact.RedactString(update.err.Error())
-			if acc.LastError != msg {
-				acc.LastError = msg
-				changed = true
-			}
-		} else if !online {
-			if acc.LastError != "会话未登录或已失效" {
-				acc.LastError = "会话未登录或已失效"
-				changed = true
-			}
-		} else {
-			if acc.LastError != "" {
-				acc.LastError = ""
-				changed = true
-			}
-			if update.info.UserID > 0 && acc.UserID != update.info.UserID {
+		if acc.LastError != lastError {
+			acc.LastError = lastError
+			changed = true
+		}
+		if online {
+			if acc.UserID == 0 {
 				acc.UserID = update.info.UserID
 				changed = true
 			}
-			if update.info.DisplayName != "" && acc.DisplayName != update.info.DisplayName {
-				acc.DisplayName = update.info.DisplayName
-				changed = true
-			}
-			if update.info.Username != "" && acc.Username != update.info.Username {
-				acc.Username = update.info.Username
-				changed = true
-			}
-			if update.info.IsPremium != nil {
-				v := *update.info.IsPremium
-				acc.IsPremium = &v
-				changed = true
-			}
-			if update.info.PrimaryDC > 0 && acc.PrimaryDC != update.info.PrimaryDC {
-				acc.PrimaryDC = update.info.PrimaryDC
-				changed = true
+			if !acc.Primary {
+				if update.info.DisplayName != "" && acc.DisplayName != update.info.DisplayName {
+					acc.DisplayName = update.info.DisplayName
+					changed = true
+				}
+				if update.info.Username != "" && acc.Username != update.info.Username {
+					acc.Username = update.info.Username
+					changed = true
+				}
+				if update.info.IsPremium != nil {
+					v := *update.info.IsPremium
+					acc.IsPremium = &v
+					changed = true
+				}
+				if update.info.PrimaryDC > 0 && acc.PrimaryDC != update.info.PrimaryDC {
+					acc.PrimaryDC = update.info.PrimaryDC
+					changed = true
+				}
 			}
 		}
 		if acc.CheckedAt != now {
@@ -489,9 +550,8 @@ func (s *Server) probeExtraTelegramAccounts(ctx context.Context) {
 func (s *Server) registerTelegramAccounts(m *http.ServeMux) {
 	m.HandleFunc("GET /api/telegram/accounts", s.listTelegramAccounts)
 	m.HandleFunc("POST /api/telegram/accounts", s.createTelegramAccount)
-	m.HandleFunc("PUT /api/telegram/accounts/pool", s.updateTelegramPool)
 	m.HandleFunc("POST /api/telegram/accounts/refresh", s.refreshTelegramAccounts)
-	m.HandleFunc("POST /api/telegram/accounts/rebind", s.rebindTelegramAccounts)
+	m.HandleFunc("POST /api/telegram/accounts/{id}/switch", s.switchTelegramAccount)
 	m.HandleFunc("POST /api/telegram/accounts/{id}/logout", s.logoutTelegramAccount)
 	m.HandleFunc("PUT /api/telegram/accounts/{id}", s.updateTelegramAccount)
 	m.HandleFunc("DELETE /api/telegram/accounts/{id}", s.deleteTelegramAccount)
@@ -499,7 +559,7 @@ func (s *Server) registerTelegramAccounts(m *http.ServeMux) {
 
 func (s *Server) listTelegramAccounts(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("refresh") == "1" {
-		s.probeExtraTelegramAccounts(r.Context())
+		s.probeTelegramAccounts(r.Context())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -535,7 +595,7 @@ func (s *Server) createTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if extraCount >= telegramPoolLimit {
-		fail(w, http.StatusConflict, errors.New("下载账号数量已达上限"))
+		fail(w, http.StatusConflict, errors.New("账号数量已达上限"))
 		return
 	}
 	id, err := newTelegramAccountID()
@@ -550,7 +610,7 @@ func (s *Server) createTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	respond(w, s.telegramAccountViewLocked(&s.telegramAccounts[len(s.telegramAccounts)-1], map[string]bool{}), nil)
+	respond(w, s.telegramAccountViewLocked(&s.telegramAccounts[len(s.telegramAccounts)-1]), nil)
 }
 
 func (s *Server) updateTelegramAccount(w http.ResponseWriter, r *http.Request) {
@@ -587,18 +647,6 @@ func (s *Server) updateTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		acc.Name = name
 	}
-	enabledChanged := false
-	if in.Enabled != nil {
-		if acc.Primary && !*in.Enabled {
-			s.mu.Unlock()
-			fail(w, http.StatusBadRequest, errors.New("主账号不能禁用"))
-			return
-		}
-		if !acc.Primary && acc.Enabled != *in.Enabled {
-			acc.Enabled = *in.Enabled
-			enabledChanged = true
-		}
-	}
 	acc.UpdatedAt = time.Now().Unix()
 	if err := s.saveTelegramAccountsLocked(r.Context()); err != nil {
 		s.mu.Unlock()
@@ -606,12 +654,6 @@ func (s *Server) updateTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Unlock()
-	if enabledChanged {
-		if err := s.rebindTelegramPool(r.Context()); err != nil {
-			fail(w, http.StatusBadGateway, err)
-			return
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	respond(w, s.telegramAccountsResponseLocked(), nil)
@@ -638,7 +680,12 @@ func (s *Server) deleteTelegramAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.telegramAccounts[index].Primary {
 		s.mu.Unlock()
-		fail(w, http.StatusBadRequest, errors.New("主账号不能删除；请在系统设置中退出登录"))
+		fail(w, http.StatusBadRequest, errors.New("默认账号不能删除；请在系统设置中退出登录"))
+		return
+	}
+	if active := s.activeTelegramAccountLocked(); active != nil && active.ID == s.telegramAccounts[index].ID {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, errors.New("请先切换到其他账号，再删除当前工作区"))
 		return
 	}
 	ns := s.telegramAccounts[index].Namespace
@@ -649,12 +696,49 @@ func (s *Server) deleteTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Unlock()
-	if err := s.rebindTelegramPool(r.Context()); err != nil {
-		s.audit("telegram_accounts", err)
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	_ = s.api.Logout(ctx, ns)
 	cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	respond(w, s.telegramAccountsResponseLocked(), nil)
+}
+
+func (s *Server) switchActiveTelegramAccount(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flow != nil {
+		return errBusy
+	}
+	acc := s.findTelegramAccountByIDLocked(id)
+	if acc == nil {
+		return errors.New("账号不存在")
+	}
+	if s.bindCancel != nil {
+		s.bindCancel()
+	}
+	if err := s.saveActiveTelegramAccountLocked(ctx, acc.ID); err != nil {
+		return err
+	}
+	s.stopWorkers()
+	s.configure(nil)
+	s.activeAccountID = acc.ID
+	_ = s.bind()
+	return nil
+}
+
+func (s *Server) switchTelegramAccount(w http.ResponseWriter, r *http.Request) {
+	if err := s.switchActiveTelegramAccount(r.Context(), r.PathValue("id")); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, errBusy) {
+			status = http.StatusConflict
+		} else if err.Error() == "账号不存在" {
+			status = http.StatusNotFound
+		}
+		fail(w, status, err)
+		return
+	}
+	s.hub.broadcast("account_switched", M{"account_id": r.PathValue("id")})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	respond(w, s.telegramAccountsResponseLocked(), nil)
@@ -688,60 +772,28 @@ func (s *Server) logoutTelegramAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	namespace := acc.Namespace
-	s.mu.Unlock()
-	if err := s.rebindTelegramPool(r.Context()); err != nil {
-		s.audit("telegram_accounts", err)
+	active := s.activeTelegramAccountLocked()
+	isActive := active != nil && active.ID == acc.ID
+	if isActive {
+		s.stopWorkers()
+		s.configure(nil)
 	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	_ = s.api.Logout(ctx, namespace)
 	cancel()
+	if isActive {
+		s.mu.Lock()
+		_ = s.bind()
+		s.mu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	respond(w, s.telegramAccountsResponseLocked(), nil)
 }
 
 func (s *Server) refreshTelegramAccounts(w http.ResponseWriter, r *http.Request) {
-	s.probeExtraTelegramAccounts(r.Context())
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	respond(w, s.telegramAccountsResponseLocked(), nil)
-}
-
-func (s *Server) rebindTelegramAccounts(w http.ResponseWriter, r *http.Request) {
-	if err := s.rebindTelegramPool(r.Context()); err != nil {
-		fail(w, http.StatusBadGateway, err)
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	respond(w, s.telegramAccountsResponseLocked(), nil)
-}
-
-func (s *Server) updateTelegramPool(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if err := decode(r, &in); err != nil || in.Enabled == nil {
-		fail(w, http.StatusBadRequest, errors.New("缺少多账号轮换开关"))
-		return
-	}
-	s.mu.Lock()
-	if s.flow != nil {
-		s.mu.Unlock()
-		fail(w, http.StatusConflict, errBusy)
-		return
-	}
-	if err := s.saveTelegramPoolEnabledLocked(r.Context(), *in.Enabled); err != nil {
-		s.mu.Unlock()
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.telegramPoolEnabled = *in.Enabled
-	s.mu.Unlock()
-	if err := s.rebindTelegramPool(r.Context()); err != nil {
-		fail(w, http.StatusBadGateway, err)
-		return
-	}
+	s.probeTelegramAccounts(r.Context())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	respond(w, s.telegramAccountsResponseLocked(), nil)

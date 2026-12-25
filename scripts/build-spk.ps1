@@ -1,8 +1,8 @@
 param(
     [ValidateSet('x86_64', 'arm64', 'x86', 'arm', 'all')]
     [string]$Arch = 'all',
-    [string]$Version = '3.1.0',
-    [string]$Build = '0006',
+    [string]$Version = '3.2.0',
+    [string]$Build = '0007',
     [string]$TdlCacheDir = '',
     [string]$MihomoCacheDir = ''
 )

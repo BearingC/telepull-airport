@@ -31,7 +31,12 @@ func scanInfo(j store.ScanJob) scanView {
 }
 
 func (s *Server) listScans(w http.ResponseWriter, r *http.Request) {
-	jobs, err := s.db.AllScans()
+	accountID := s.currentAccountUserID()
+	if accountID == 0 {
+		respond(w, M{"items": []scanView{}, "total": 0}, nil)
+		return
+	}
+	jobs, err := s.db.AllScansForAccount(accountID)
 	items := make([]scanView, 0, len(jobs))
 	for _, j := range jobs {
 		items = append(items, scanInfo(j))
@@ -61,6 +66,10 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("来源编号或日期无效"))
 		return
 	}
+	if _, err := s.activeSource(in.SourceID); err != nil {
+		fail(w, 404, err)
+		return
+	}
 	req := scanner.Request{SourceID: in.SourceID, Mode: in.Mode, FromID: in.FromID, ToID: in.ToID, FromDate: in.FromDate, ToDate: in.ToDate, Recent: in.Recent}
 	if r.URL.Path == "/api/scans/preview" {
 		p, err := s.scanner.PreviewScan(r.Context(), req)
@@ -85,6 +94,15 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 func (s *Server) controlScan(w http.ResponseWriter, r *http.Request) {
 	id, ok := queueID(w, r)
 	if !ok {
+		return
+	}
+	job, e := s.db.ScanJob(id)
+	if e != nil {
+		fail(w, 404, errors.New("扫描任务不存在"))
+		return
+	}
+	if _, e = s.activeSource(job.SourceID); e != nil {
+		fail(w, 404, e)
 		return
 	}
 	var err error

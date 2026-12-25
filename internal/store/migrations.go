@@ -189,6 +189,22 @@ ALTER TABLE download_tasks ADD COLUMN resolved_template TEXT NOT NULL DEFAULT ''
 ALTER TABLE download_tasks ADD COLUMN nfo_genres_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE download_tasks ADD COLUMN extra_tags_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE download_tasks ADD COLUMN stall_retry_count INTEGER NOT NULL DEFAULT 0;
+`, `
+CREATE TABLE account_dialogs (
+    account_id INTEGER NOT NULL,
+    peer_key TEXT NOT NULL,
+    peer_type TEXT NOT NULL DEFAULT '',
+    raw_peer_id INTEGER NOT NULL DEFAULT 0,
+    tdl_chat_arg TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    username TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY(account_id,peer_key)
+);
+INSERT OR IGNORE INTO account_dialogs (account_id,peer_key,peer_type,raw_peer_id,tdl_chat_arg,title,username,updated_at)
+SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM app_settings WHERE key='bound_telegram_user_id'),0),
+       peer_key,peer_type,raw_peer_id,tdl_chat_arg,title,username,updated_at
+FROM tg_dialogs_cache;
 `}
 
 func (s *Store) Migrate() error {

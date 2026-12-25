@@ -145,7 +145,7 @@ func (d *Downloader) selectItems(ctx context.Context) ([]engine.DownloadItem, er
 		return nil, e
 	}
 	limit := max(d.Limit*2, 4)
-	tasks, e := d.DB.Tasks("pending", limit*4)
+	tasks, e := d.DB.TasksForAccount(d.Sessions.UserID(), "pending", limit*4)
 	if e != nil {
 		return nil, e
 	}

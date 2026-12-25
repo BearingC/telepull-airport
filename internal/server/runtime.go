@@ -133,27 +133,39 @@ func (s *Server) bindAsync() {
 	if s.ctx.Err() != nil {
 		return
 	}
-	if !s.hasTDLSession("control") {
+	s.mu.Lock()
+	acc := s.activeTelegramAccountLocked()
+	if acc == nil || s.flow != nil {
+		s.mu.Unlock()
+		return
+	}
+	activeID := acc.ID
+	primary := acc.Primary
+	ns := acc.Namespace
+	expectedUserID := acc.UserID
+	dual := s.dual
+	s.mu.Unlock()
+
+	if !s.hasTDLSession(ns) {
 		s.mu.Lock()
-		if s.flow == nil && s.sessions == nil {
-			s.sessionError = engine.ErrOffline.Error()
+		if s.flow == nil && s.sessions == nil && s.activeAccountID == activeID {
+			s.applyBound(nil, engine.ErrOffline, false)
 		}
 		s.mu.Unlock()
 		return
 	}
-	s.mu.Lock()
-	dual := s.dual
-	pool := s.downloadPoolAccountsLocked()
-	hasFlow := s.flow != nil
-	if hasFlow {
-		s.mu.Unlock()
-		return
-	}
 	probeCtx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	s.mu.Lock()
 	s.bindCancel = cancel
 	s.mu.Unlock()
 	defer cancel()
-	group, e := engine.NewBoundSessionsWithPool(probeCtx, s.api, dual, s.db, pool)
+	var group *engine.Sessions
+	var e error
+	if primary {
+		group, e = engine.NewBoundSessions(probeCtx, s.api, dual, s.db)
+	} else {
+		group, e = engine.NewAccountSessions(probeCtx, s.api, ns, expectedUserID)
+	}
 	if s.ctx.Err() != nil || errors.Is(probeCtx.Err(), context.Canceled) {
 		s.mu.Lock()
 		s.bindCancel = nil
@@ -161,7 +173,7 @@ func (s *Server) bindAsync() {
 		return
 	}
 	var dlOnline bool
-	if group != nil {
+	if group != nil && primary {
 		dlOnline = dual
 		if !dual && s.hasTDLSession("download") {
 			pCtx, pCancel := context.WithTimeout(probeCtx, 15*time.Second)
@@ -173,8 +185,8 @@ func (s *Server) bindAsync() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.bindCancel = nil
-	// 如果探测期间用户已进入登录流程、切换了双会话设置或已有新会话，丢弃陈旧探测结果。
-	if s.flow != nil || s.sessions != nil || s.dual != dual || !sameDownloadPool(pool, s.downloadPoolAccountsLocked()) {
+	// 如果探测期间切换了工作区、进入登录流程或已有新会话，丢弃陈旧探测结果。
+	if s.flow != nil || s.sessions != nil || s.activeAccountID != activeID || primary && s.dual != dual {
 		return
 	}
 	s.applyBound(group, e, dlOnline)
@@ -185,10 +197,15 @@ func (s *Server) bind() error {
 	if s.ctx.Err() != nil {
 		return s.ctx.Err()
 	}
-	if !s.hasTDLSession("control") {
+	acc := s.activeTelegramAccountLocked()
+	if acc == nil || !s.hasTDLSession(acc.Namespace) {
 		return s.applyBound(nil, engine.ErrOffline, false)
 	}
-	group, e := engine.NewBoundSessionsWithPool(s.ctx, s.api, s.dual, s.db, s.downloadPoolAccountsLocked())
+	if !acc.Primary {
+		group, e := engine.NewAccountSessions(s.ctx, s.api, acc.Namespace, acc.UserID)
+		return s.applyBound(group, e, false)
+	}
+	group, e := engine.NewBoundSessions(s.ctx, s.api, s.dual, s.db)
 	dlOnline := s.dual && e == nil
 	if group != nil && !s.dual && s.hasTDLSession("download") {
 		account, err := s.api.ProbeAuth(s.ctx, "download")
@@ -205,14 +222,34 @@ func (s *Server) applyBound(group *engine.Sessions, e error, dlOnline bool) erro
 		s.audit("telegram", e)
 	}
 	s.configure(group)
+	acc := s.activeTelegramAccountLocked()
 	if group == nil {
+		if acc != nil {
+			now := time.Now().Unix()
+			acc.Online = false
+			acc.CheckedAt = now
+			if s.sessionError != "" {
+				acc.LastError = s.sessionError
+			}
+			if s.ctx != nil {
+				_ = s.saveTelegramAccountsLocked(s.ctx)
+			}
+		}
 		return e
 	}
 	s.lastRPCAt.Store(time.Now().Unix())
-	s.recordAccountProbe(group.Account())
+	s.recordActiveAccountProbeLocked(group.Account())
 	// 确保首次启动和未手动刷新缓存时也能直接选择收藏夹。
 	saved := savedDialog(group.UserID())
-	if err := s.db.Write(s.ctx, func(tx *store.Tx) error { return tx.SaveDialog(saved) }); err != nil {
+	if err := s.db.Write(s.ctx, func(tx *store.Tx) error {
+		if err := tx.SaveAccountDialog(saved); err != nil {
+			return err
+		}
+		if acc != nil && acc.Primary {
+			return tx.SaveDialog(saved)
+		}
+		return nil
+	}); err != nil {
 		s.audit("dialogs", err)
 	}
 	var ctx context.Context
@@ -225,7 +262,7 @@ func (s *Server) applyBound(group *engine.Sessions, e error, dlOnline bool) erro
 }
 
 func savedDialog(id int64) store.Dialog {
-	return store.Dialog{PeerKey: engine.FormatPeerKey("saved", id), PeerType: "saved", RawPeerID: id, TDLChatArg: strconv.FormatInt(id, 10), Title: "收藏夹 Saved Messages"}
+	return store.Dialog{AccountID: id, PeerKey: engine.FormatPeerKey("saved", id), PeerType: "saved", RawPeerID: id, TDLChatArg: strconv.FormatInt(id, 10), Title: "收藏夹 Saved Messages"}
 }
 
 func (s *Server) downloadLoop(ctx context.Context) {
@@ -288,8 +325,9 @@ func (s *Server) scanLoop(ctx context.Context) {
 			continue
 		}
 		sc := s.scanner
+		accountID := s.activeAccountUserIDLocked()
 		s.mu.RUnlock()
-		jobs, e := s.db.RunnableScans()
+		jobs, e := s.db.RunnableScansForAccount(accountID)
 		if e != nil {
 			s.audit("scan", e)
 			continue

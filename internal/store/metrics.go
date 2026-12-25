@@ -97,6 +97,6 @@ func (r queries) AccountTrafficStats(accountID, todayStart int64) (AccountStats,
  GROUP BY dc HAVING dc BETWEEN 1 AND 5 ORDER BY count(*) DESC LIMIT 1`, accountID)
 		out.PrimaryDC = dcRow.DC
 	}
-	out.DialogsCount, _ = get[int](r, "SELECT count(*) FROM tg_dialogs_cache")
+	out.DialogsCount, _ = get[int](r, "SELECT count(*) FROM account_dialogs WHERE account_id=?", accountID)
 	return out, nil
 }

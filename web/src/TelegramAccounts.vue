@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  CircleUserRound, Check, Crown, LogOut, Plus, QrCode, RefreshCw, ShieldCheck, Smartphone, Trash2, TriangleAlert, X,
+  ArrowRight, Check, CircleUserRound, Crown, LogOut, Plus, QrCode, RefreshCw, ShieldCheck, Smartphone, Trash2, TriangleAlert, X,
 } from 'lucide-vue-next'
-import { api, connected, errorText, notify, onPush, post, repeat, when } from './api'
+import { api, connected, errorText, notify, onPush, post, refresh as refreshDashboard, repeat, when } from './api'
 import type { TelegramAccount, TelegramAccountList } from './models'
 import { ask } from './confirm'
 import QR from './QR.vue'
 import TwoFactor from './TwoFactor.vue'
 
 const accounts = ref<TelegramAccount[]>([])
-const poolEnabled = ref(true)
-const primaryOnline = ref(false)
-const primaryDual = ref(false)
+const activeOnline = ref(false)
 const loading = ref(false)
 const busy = ref('')
 const pageError = ref('')
@@ -32,16 +30,14 @@ const choices = ref<string[]>([])
 const remaining = ref(0)
 const prompts: Record<string, string> = { phone: '手机号（含国家区号）', code: 'Telegram 验证码', password: '两步验证云密码', account: '选择 Desktop 账号' }
 
-const primary = computed(() => accounts.value.find(a => a.primary))
-const extras = computed(() => accounts.value.filter(a => !a.primary))
-const pooledExtras = computed(() => extras.value.filter(a => a.enabled && a.in_pool).length)
-const needsRebind = computed(() => extras.value.some(a => a.enabled && Boolean(a.online) !== Boolean(a.in_pool)))
+const activeAccount = computed(() => accounts.value.find(a => a.active))
+const onlineCount = computed(() => accounts.value.filter(a => a.online).length)
+const orderedAccounts = computed(() => [...accounts.value].sort((a, b) =>
+  Number(b.active) - Number(a.active) || Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name, 'zh-CN')))
 
 function applyAccounts(res: TelegramAccountList) {
   accounts.value = res.items || []
-  poolEnabled.value = Boolean(res.pool_enabled)
-  primaryOnline.value = Boolean(res.primary_online)
-  primaryDual.value = Boolean(res.primary_dual)
+  activeOnline.value = Boolean(res.active_online)
 }
 
 async function loadAccounts(refresh = false) {
@@ -117,15 +113,70 @@ async function createAndLogin(method: string) {
   addError.value = ''
   try {
     const acc = await api<TelegramAccount>('telegram/accounts', 'POST', { name })
+    const list = await post<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(acc.id)}/switch`)
+    applyAccounts(list)
     addName.value = ''
     showAdd.value = false
     busy.value = ''
+    await refreshDashboard()
     await beginLogin(acc.namespace, acc.name, method)
   } catch (e) {
     addError.value = errorText(e)
     notify(addError.value, true)
+    await loadAccounts(false)
   } finally {
     if (busy.value === 'create') busy.value = ''
+  }
+}
+
+async function switchAccount(account: TelegramAccount) {
+  if (busy.value || login.value || account.active) return
+  busy.value = `switch:${account.id}`
+  try {
+    applyAccounts(await post<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}/switch`))
+    await refreshDashboard()
+    notify(`已切换到“${account.name}”工作区`)
+  } catch (e) {
+    notify(errorText(e), true)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function startLogin(account: TelegramAccount, method: string) {
+  if (busy.value || login.value) return
+  await beginLogin(account.namespace, account.name, method)
+}
+
+async function logoutActive() {
+  const account = activeAccount.value
+  if (!account || !account.online) return
+  if (!await ask(`确定退出当前工作区账号“${account.name}”？切换或重新登录前，当前账号的扫描和下载会暂停。`)) return
+  busy.value = 'logout'
+  try {
+    await post('telegram/logout', { namespace: account.namespace })
+    await loadAccounts(false)
+    await refreshDashboard()
+    notify('当前账号已退出登录')
+  } catch (e) {
+    notify(errorText(e), true)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function removeAccount(account: TelegramAccount) {
+  if (account.primary || account.active) return
+  if (!await ask(`确定删除账号“${account.name}”？本机会话文件会一并退出登录；该工作区数据仍保留在数据库，可用同一 Telegram 账号重新登录后恢复可见。`)) return
+  busy.value = `delete:${account.id}`
+  try {
+    applyAccounts(await api<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}`, 'DELETE'))
+    await refreshDashboard()
+    notify('账号已删除')
+  } catch (e) {
+    notify(errorText(e), true)
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -177,6 +228,11 @@ watch(connected, online => {
 onBeforeUnmount(cancelLoginQuietly)
 
 onPush(({ type, data }) => {
+  if (type === 'account_switched' && !login.value) {
+    void loadAccounts(false)
+    void refreshDashboard()
+    return
+  }
   if (!login.value || !type.startsWith('login_')) return
   if (type === 'login_done') {
     if (loginNamespace.value && data !== loginNamespace.value) return
@@ -184,6 +240,7 @@ onPush(({ type, data }) => {
     showAdd.value = false
     notify('Telegram 账号登录成功')
     void loadAccounts(false)
+    void refreshDashboard()
     return
   }
   if (type === 'login_error') {
@@ -216,173 +273,55 @@ onPush(({ type, data }) => {
     }
   }
 })
-
-async function logoutAccount(account: TelegramAccount) {
-  if (!await ask(`确定退出下载账号“${account.name}”的 Telegram 登录？该账号会从下载轮换中移除。`)) return
-  busy.value = `logout:${account.id}`
-  try {
-    applyAccounts(await api<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}/logout`, 'POST'))
-    notify('已退出该下载账号')
-  } catch (e) {
-    notify(errorText(e), true)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function relogin(account: TelegramAccount, method: string) {
-  if (busy.value || login.value) return
-  busy.value = `logout:${account.id}`
-  try {
-    applyAccounts(await api<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}/logout`, 'POST'))
-  } catch (e) {
-    busy.value = ''
-    notify(errorText(e), true)
-    return
-  }
-  busy.value = ''
-  await beginLogin(account.namespace, account.name, method)
-}
-
-async function toggleEnabled(account: TelegramAccount) {
-  busy.value = `enable:${account.id}`
-  try {
-    applyAccounts(await api<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}`, 'PUT', { enabled: !account.enabled }))
-    notify(account.enabled ? '已禁用该下载账号' : '已启用该下载账号')
-  } catch (e) {
-    notify(errorText(e), true)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function removeAccount(account: TelegramAccount) {
-  if (!await ask(`确定删除下载账号“${account.name}”？本机会话文件会一并退出登录。`)) return
-  busy.value = `delete:${account.id}`
-  try {
-    applyAccounts(await api<TelegramAccountList>(`telegram/accounts/${encodeURIComponent(account.id)}`, 'DELETE'))
-    notify('下载账号已删除')
-  } catch (e) {
-    notify(errorText(e), true)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function togglePool() {
-  busy.value = 'pool'
-  try {
-    applyAccounts(await api<TelegramAccountList>('telegram/accounts/pool', 'PUT', { enabled: !poolEnabled.value }))
-    notify(poolEnabled.value ? '已启用多账号轮换' : '已关闭多账号轮换')
-  } catch (e) {
-    notify(errorText(e), true)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function rebindPool() {
-  busy.value = 'rebind'
-  try {
-    applyAccounts(await post<TelegramAccountList>('telegram/accounts/rebind'))
-    notify('下载池已重新加载')
-  } catch (e) {
-    notify(errorText(e), true)
-  } finally {
-    busy.value = ''
-  }
-}
 </script>
 <template>
   <div class="stack">
     <div class="page-head">
       <div>
-        <span class="eyebrow">群晖套件 · Telegram 多账号</span>
-        <h2>Telegram 账号池</h2>
+        <span class="eyebrow">群晖套件 · 独立账号工作区</span>
+        <h2>TG 账号切换</h2>
       </div>
       <div class="row">
         <button type="button" :disabled="loading || !!busy || login" @click="loadAccounts(true)"><RefreshCw />{{ loading ? '检测中…' : '刷新状态' }}</button>
-        <button class="primary" type="button" :disabled="loading || !!busy || login" @click="openAdd"><Plus />添加下载账号</button>
+        <button class="primary" type="button" :disabled="loading || !!busy || login" @click="openAdd"><Plus />添加账号</button>
       </div>
     </div>
 
     <div v-if="pageError" class="notice warn"><TriangleAlert /><span>{{ pageError }}</span></div>
-    <div v-if="!loading && !primaryOnline" class="notice warn">
+    <div v-if="!loading && activeAccount && !activeOnline && !login" class="notice warn">
       <TriangleAlert />
-      <span>主账号当前未在线。账号池仍以主账号为控制面，请先在“系统设置 → Telegram 账号”恢复主账号登录。</span>
-      <RouterLink class="button push" to="/settings"><ShieldCheck />前往系统设置</RouterLink>
+      <span>当前工作区“{{ activeAccount.name }}”尚未登录。请在下方当前账号卡片中扫码/手机号登录，或切换到其他账号。</span>
     </div>
     <div v-if="login" class="notice ok">
       <CircleUserRound />
-      <span>当前正在登录“{{ loginAccountName }}”。登录期间主账号现有任务继续运行；登录成功后会自动重新加载下载池，进行中的批次可能短暂重排队。</span>
+      <span>当前正在登录“{{ loginAccountName }}”。登录成功后会自动开始当前账号的扫描和下载；其他工作区保持暂停。</span>
     </div>
 
-    <section v-if="primary" class="profile-card stack">
-      <div class="row split" style="flex-wrap:wrap;gap:12px">
-        <div class="row" style="gap:12px">
-          <span class="avatar-badge">{{ initial(primary.name) }}</span>
-          <div>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
-              <strong style="font-size:15.5px">{{ primary.name }}</strong>
-              <span class="pill">控制面</span>
-              <span v-if="primary.logging_in" class="pill downloading">登录中</span>
-              <span v-else class="pill" :class="primary.online ? 'completed' : ''">{{ primary.online ? '在线' : '离线' }}</span>
-              <span v-if="primaryDual && primary.online" class="pill downloading">双通道并发</span>
-            </div>
-            <small class="mono">
-              <template v-if="primary.display_name">{{ primary.display_name }} · </template>
-              <template v-if="primary.username">@{{ primary.username }} · </template>
-              <template v-if="primary.user_id">ID {{ primary.user_id }} · </template>
-              负责登录、对话列表、资料刷新和扫描控制
-            </small>
-          </div>
-        </div>
-        <RouterLink class="button" to="/settings"><ShieldCheck />主账号设置</RouterLink>
-      </div>
-      <small class="muted">主账号必须保持在线。主账号的限流会暂停控制面；轮询、历史扫描和下载可在额外账号间轮换。</small>
-    </section>
-
     <section class="panel stack">
-      <div class="row split" style="align-items:flex-start">
+      <div class="row split" style="align-items:flex-start;flex-wrap:wrap;gap:10px">
         <div>
-          <h2 class="heading-with-icon"><CircleUserRound />多账号下载轮换</h2>
-          <small>主账号优先；主账号限流或进入冷却时，自动改用备用账号执行轮询导出和下载。备用账号必须已加入你要处理的频道/群组。</small>
+          <h2 class="heading-with-icon"><CircleUserRound />独立工作区</h2>
+          <small>每个 Telegram 账号都有独立的登录态、订阅源、下载队列、历史扫描和对话缓存。只有当前工作区运行扫描和下载；切换账号会暂停当前任务并启动目标账号。</small>
         </div>
-        <label class="row" style="gap:8px;cursor:pointer">
-          <span>{{ poolEnabled ? '已启用' : '已关闭' }}</span>
-          <button
-            role="switch"
-            type="button"
-            class="switch"
-            :aria-checked="poolEnabled"
-            aria-label="启用多账号下载轮换"
-            :disabled="loading || !!busy || login"
-            @click="togglePool"
-          />
-        </label>
+        <RouterLink class="button" to="/settings?tab=telegram"><ShieldCheck />当前账号设置</RouterLink>
       </div>
-      <div class="row" style="gap:8px;align-items:center">
-        <span class="pill" :class="poolEnabled ? 'completed' : ''">{{ poolEnabled ? '轮换已启用' : '轮换已关闭' }}</span>
-        <span class="pill">主账号 + {{ pooledExtras }} 个备用账号</span>
-        <button type="button" :disabled="loading || !!busy || login" @click="rebindPool"><RefreshCw />重新加载下载池</button>
-      </div>
-      <small v-if="needsRebind">检测到账号在线状态与当前下载池不一致，点击“重新加载下载池”后才生效。</small>
+      <small class="muted">代理、路由规则、通知等公共设置由所有工作区共享。默认账号保留原有的数据；新账号登录后即可在自己的工作区添加订阅。</small>
     </section>
 
     <section v-if="showAdd && !login" class="inset stack">
       <div class="row split">
-        <strong>添加下载账号</strong>
+        <strong>添加账号</strong>
         <button type="button" @click="showAdd = false"><X />取消</button>
       </div>
       <label>账号名称
-        <input v-model.trim="addName" maxlength="40" placeholder="例如：备用账号 A" autocomplete="off">
+        <input v-model.trim="addName" maxlength="40" placeholder="例如：影视账号 B" autocomplete="off">
       </label>
       <div class="grid2">
-        <button class="primary" type="button" :disabled="!!busy" @click="createAndLogin('qr')"><QrCode />扫码登录</button>
-        <button type="button" :disabled="!!busy" @click="createAndLogin('code')"><Smartphone />手机号验证码登录</button>
+        <button class="primary" type="button" :disabled="!!busy" @click="createAndLogin('qr')"><QrCode />创建并扫码登录</button>
+        <button type="button" :disabled="!!busy" @click="createAndLogin('code')"><Smartphone />创建并手机号登录</button>
       </div>
       <p v-if="addError" class="danger" role="alert">{{ addError }}</p>
-      <small>每个下载账号使用独立的 tdl 会话，不会覆盖主账号。该账号需要已经加入目标频道；登录后可随时禁用或删除。</small>
+      <small>新账号会创建独立工作区并自动切换；登录成功前当前工作区会暂停。每个账号使用独立的 tdl 会话，需要自己加入目标频道/群组。</small>
     </section>
 
     <section v-if="login" class="inset stack">
@@ -410,53 +349,53 @@ async function rebindPool() {
 
     <section class="panel stack">
       <div class="row split">
-        <h2 class="heading-with-icon"><CircleUserRound />备用下载账号</h2>
-        <small>{{ extras.length }} 个</small>
+        <h2 class="heading-with-icon"><CircleUserRound />账号工作区</h2>
+        <small>{{ accounts.length }} 个账号 · {{ onlineCount }} 个在线</small>
       </div>
-      <div v-if="!extras.length" class="inset stack tight">
-        <strong>还没有备用下载账号</strong>
-        <small>添加一个 Telegram 账号并登录，即可在“多账号下载轮换”中作为备用下载/扫描通道。额外账号不是主账号的替代登录，主账号仍需保持在线。</small>
-      </div>
-      <article v-for="account in extras" :key="account.id" class="inset stack">
+      <article v-for="account in orderedAccounts" :key="account.id" :class="account.active ? 'profile-card stack' : 'inset stack'">
         <div class="row split" style="flex-wrap:wrap;gap:10px">
           <div class="row" style="gap:12px">
             <span class="avatar-badge">{{ initial(account.name) }}</span>
             <div>
               <div class="row" style="gap:8px;flex-wrap:wrap">
                 <strong>{{ account.name }}</strong>
+                <span v-if="account.primary" class="pill">默认</span>
+                <span v-if="account.active" class="pill completed"><Check style="width:13px;height:13px" />当前工作区</span>
                 <span v-if="account.is_premium" class="pill vip"><Crown style="width:13px;height:13px" />Premium</span>
                 <span v-if="account.logging_in" class="pill downloading">登录中</span>
                 <span v-else class="pill" :class="account.online ? 'completed' : ''">{{ account.online ? '在线' : '离线' }}</span>
-                <span v-if="account.enabled && account.in_pool" class="pill completed">已加入轮换</span>
-                <span v-else-if="account.enabled" class="pill">未加入轮换</span>
-                <span v-else class="pill">已禁用</span>
               </div>
               <small class="mono">
                 <template v-if="account.display_name">{{ account.display_name }} · </template>
                 <template v-if="account.username">@{{ account.username }} · </template>
                 <template v-if="account.user_id">ID {{ account.user_id }} · </template>
                 <template v-if="!account.username && !account.user_id">尚未登录 · </template>
-                <template v-if="account.checked_at">检测于 {{ when(account.checked_at) }}</template>
+                {{ account.sources }} 个源 · {{ account.active_tasks }} 个任务
+                <template v-if="account.checked_at"> · 检测于 {{ when(account.checked_at) }}</template>
               </small>
             </div>
           </div>
-          <div class="row" style="gap:6px">
-            <button v-if="account.online" type="button" :disabled="!!busy || login" @click="logoutAccount(account)"><LogOut />退出登录</button>
-            <button v-if="!account.online" class="primary" type="button" :disabled="!!busy || login" @click="relogin(account, 'qr')"><QrCode />扫码登录</button>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <template v-if="account.active">
+              <button v-if="account.online" type="button" :disabled="!!busy || login" @click="logoutActive"><LogOut />退出登录</button>
+              <template v-else>
+                <button class="primary" type="button" :disabled="!!busy || login" @click="startLogin(account, 'qr')"><QrCode />扫码登录</button>
+                <button type="button" :disabled="!!busy || login" @click="startLogin(account, 'code')"><Smartphone />手机号登录</button>
+              </template>
+            </template>
+            <template v-else>
+              <button class="primary" type="button" :disabled="!!busy || login" @click="switchAccount(account)"><ArrowRight />{{ account.primary ? '切回默认账号' : '切换到此账号' }}</button>
+              <button v-if="!account.primary" type="button" class="danger" :disabled="!!busy || login" @click="removeAccount(account)"><Trash2 />删除</button>
+            </template>
           </div>
         </div>
         <p v-if="account.last_error" class="danger">{{ account.last_error }}</p>
-        <div class="row">
-          <button type="button" :disabled="!!busy || login" @click="toggleEnabled(account)"><Check />{{ account.enabled ? '禁用' : '启用' }}</button>
-          <button v-if="!account.online" type="button" :disabled="!!busy || login" @click="relogin(account, 'code')"><Smartphone />手机号登录</button>
-          <button type="button" class="danger" :disabled="!!busy || login" @click="removeAccount(account)"><Trash2 />删除</button>
-        </div>
       </article>
     </section>
 
     <small class="muted">
-      账号池只使用已登录的备用账号执行轮询导出（历史扫描、消息检查）和下载；主账号继续负责登录态、对话列表和资料刷新。
-      备用账号需要与主账号加入相同的频道/群组；如果某个备用账号没有目标频道权限，轮换到它时该频道可能报错。
+      当前实现只运行切换到的账号工作区：切换会停止旧账号的扫描/下载守护，并启动新账号的调度。其它账号的源、任务、历史扫描和对话缓存不会被删除；切回后继续使用。
+      独立账号不是默认账号的“备用下载池”，每个账号需要自行加入目标频道/群组。
     </small>
   </div>
 </template>

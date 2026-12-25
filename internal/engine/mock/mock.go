@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -156,7 +157,16 @@ func (m *Engine) login(ctx context.Context, ns string, emit func(engine.LoginEve
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s.err = ctx.Err(); s.err == nil {
-			m.Accounts[ns] = 42
+			if m.Accounts[ns] == 0 {
+				if strings.HasPrefix(ns, "acct_") && len(ns) >= 13 {
+					if v, e := strconv.ParseInt(ns[5:13], 16, 64); e == nil && v != 0 {
+						m.Accounts[ns] = 100000 + v%900000000
+					}
+				}
+				if m.Accounts[ns] == 0 {
+					m.Accounts[ns] = 42
+				}
+			}
 		}
 	}()
 	return s, nil

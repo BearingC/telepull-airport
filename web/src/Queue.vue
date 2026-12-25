@@ -96,7 +96,7 @@ function toggleAll() {
 watch(rows, list => { selected.value = selected.value.filter(id => list.some(row => row.id === id)) })
 watch([scope, source, filter, debouncedKeyword], () => { selected.value = []; openMenuId.value = null; void load(1) })
 onMounted(() => load())
-onPush(({ type }) => { if (type === 'task_status' && !loading.value) void load() })
+onPush(({ type }) => { if ((type === 'task_status' || type === 'account_switched') && !loading.value) void load() })
 repeat(() => {
   nowSec.value = Date.now() / 1000
   if (!loading.value && !busy.value && !document.hidden) void load()

@@ -40,8 +40,23 @@ func (r queries) TaskPage(status string, sourceID int64, limit, offset int) ([]T
 }
 
 func (r queries) TaskPageFiltered(scope, status string, sourceID int64, search string, limit, offset int) ([]Task, int, error) {
+	return r.taskPageFiltered(0, scope, status, sourceID, search, limit, offset)
+}
+
+func (r queries) TaskPageFilteredForAccount(accountID int64, scope, status string, sourceID int64, search string, limit, offset int) ([]Task, int, error) {
+	if accountID < 0 {
+		accountID = 0
+	}
+	return r.taskPageFiltered(accountID, scope, status, sourceID, search, limit, offset)
+}
+
+func (r queries) taskPageFiltered(accountID int64, scope, status string, sourceID int64, search string, limit, offset int) ([]Task, int, error) {
 	where := " WHERE 1=1"
 	var args []any
+	if accountID != 0 {
+		where += " AND account_id=?"
+		args = append(args, accountID)
+	}
 	if status != "" {
 		where += " AND status=?"
 		args = append(args, status)
@@ -90,6 +105,16 @@ func (r queries) TaskIDsByStatus(status string, sourceID int64) ([]int64, error)
 	return list[int64](r, "SELECT id FROM download_tasks"+where+" ORDER BY id ASC", args...)
 }
 
+func (r queries) TaskIDsByStatusForAccount(accountID int64, status string, sourceID int64) ([]int64, error) {
+	where := " WHERE account_id=? AND status=?"
+	args := []any{accountID, status}
+	if sourceID > 0 {
+		where += " AND source_id=?"
+		args = append(args, sourceID)
+	}
+	return list[int64](r, "SELECT id FROM download_tasks"+where+" ORDER BY id ASC", args...)
+}
+
 func (tx *Tx) SetPriority(id int64, priority *int64) error {
 	return changed(tx.db.Exec(`UPDATE download_tasks SET priority=coalesce(?,(SELECT coalesce(max(priority),0)+1 FROM download_tasks WHERE status='pending'))
  WHERE id=? AND status='pending'`, priority, id))
@@ -107,6 +132,28 @@ func (tx *Tx) ClearCompleted(ids []int64) (int64, error) {
 	var n int64
 	for _, id := range ids {
 		err := changed(tx.db.Exec("DELETE FROM download_tasks WHERE id=? AND status='completed'", id))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (tx *Tx) ClearCompletedForAccount(accountID int64, ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		res, err := tx.db.Exec("DELETE FROM download_tasks WHERE account_id=? AND status='completed'", accountID)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	var n int64
+	for _, id := range ids {
+		err := changed(tx.db.Exec("DELETE FROM download_tasks WHERE id=? AND account_id=? AND status='completed'", id, accountID))
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

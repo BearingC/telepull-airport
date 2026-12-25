@@ -54,7 +54,7 @@ const flood = computed(() => (dashboard.value?.flood_until || 0) - now.value)
 const resumeLeft = computed(() => Math.max(0, (dashboard.value?.download_resume_at || 0) - now.value))
 const showDualLagNotice = computed(() => {
   const d = dashboard.value
-  if (!d || hideDualTip.value || d.telegram.dual_session || !d.counts?.downloading) return false
+  if (!d || hideDualTip.value || !d.telegram.active_account_primary || d.telegram.dual_session || !d.counts?.downloading) return false
   return d.sources?.some(s => s.enabled && s.auto_watch && s.actual_poll_lag_sec > 30)
 })
 
@@ -140,7 +140,7 @@ async function resumeDownload() {
         <button v-if="dashboard.telegram.online" class="primary" type="button" @click="quickOpen = true">
           <Link2 /><span class="wide">链接下载</span>
         </button>
-        <button class="status-chip" @click="dashboard.telegram.online ? router.push('/settings') : (guide = true)">
+        <button class="status-chip" @click="dashboard.telegram.online ? router.push('/settings?tab=telegram') : (guide = true)">
           <i :class="{ online: dashboard.telegram.online }" aria-hidden="true" />
           <Crown v-if="dashboard.telegram.profile?.is_premium" style="width:13px;height:13px;color:var(--amber)" />
           <span class="clip" style="max-width:128px">

@@ -39,7 +39,7 @@ onMounted(() => run(async () => {
   await update()
   defaults.value = await api<Settings>('settings')
 }))
-onPush(({ type }) => { if (type === 'poll_event') void run(update) })
+onPush(({ type }) => { if (type === 'poll_event' || type === 'account_switched') void run(update) })
 repeat(() => { if (!document.hidden && !busy.value) void run(update) }, 15000)
 
 let timer: number

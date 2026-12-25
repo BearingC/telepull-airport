@@ -22,7 +22,7 @@ const payload = computed(() => {
 })
 watch(payload, () => { preview.value = undefined })
 onMounted(() => load())
-onPush(({ type }) => { if (type === 'scan_progress' && !loading.value) void load() })
+onPush(({ type }) => { if ((type === 'scan_progress' || type === 'account_switched') && !loading.value) void load() })
 repeat(() => { if (!loading.value && !document.hidden) void load() }, 4000)
 
 async function submit() {

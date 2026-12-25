@@ -18,7 +18,12 @@ import (
 
 func (s *Server) listIndex(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pagination(r)
-	items, total, err := s.db.IndexPage(strings.TrimSpace(r.URL.Query().Get("q")), limit, offset)
+	accountID := s.currentAccountUserID()
+	if accountID == 0 {
+		respond(w, M{"items": []store.Downloaded{}, "total": 0}, nil)
+		return
+	}
+	items, total, err := s.db.IndexPageForAccount(accountID, strings.TrimSpace(r.URL.Query().Get("q")), limit, offset)
 	if items == nil {
 		items = []store.Downloaded{}
 	}
@@ -27,10 +32,15 @@ func (s *Server) listIndex(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) checkMissing(w http.ResponseWriter, r *http.Request) {
 	missing := []store.Downloaded{}
+	accountID := s.currentAccountUserID()
+	if accountID == 0 {
+		respond(w, M{"items": missing, "total": 0, "unavailable": 0}, nil)
+		return
+	}
 	var after int64
 	var unavailable int
 	for {
-		rows, err := s.db.IndexAfter(after, 200)
+		rows, err := s.db.IndexAfterForAccount(accountID, after, 200)
 		if err != nil {
 			fail(w, 500, err)
 			return
@@ -98,7 +108,7 @@ func (s *Server) redownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := s.db.Downloaded(id)
-	if err != nil {
+	if err != nil || d.AccountID != s.currentAccountUserID() {
 		fail(w, 404, errors.New("索引不存在"))
 		return
 	}

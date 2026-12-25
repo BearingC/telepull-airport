@@ -113,12 +113,61 @@ func (s *Server) registerTelegram(m *http.ServeMux) {
 	s.registerTelegramAccounts(m)
 }
 
-func (s *Server) telegramStatus() M {
-	row, _ := s.db.Setting("bound_telegram_user_id")
-	id, _ := strconv.ParseInt(row.Value, 10, 64)
-	if id == 0 && s.sessions != nil {
-		id = s.sessions.UserID()
+func (s *Server) activeStoredProfileLocked(userID int64) storedProfile {
+	acc := s.activeTelegramAccountLocked()
+	if acc != nil && acc.Primary {
+		p := s.readStoredProfile(userID)
+		if p.UserID == 0 {
+			p.UserID = userID
+		}
+		if p.DisplayName == "" {
+			p.DisplayName = acc.DisplayName
+		}
+		if p.Username == "" {
+			p.Username = acc.Username
+		}
+		if p.PrimaryDC == 0 {
+			p.PrimaryDC = acc.PrimaryDC
+		}
+		if p.AutoPremium == nil && acc.IsPremium != nil {
+			v := *acc.IsPremium
+			p.AutoPremium = &v
+		}
+		return p
 	}
+	p := storedProfile{UserID: userID}
+	if acc != nil {
+		p.DisplayName = acc.DisplayName
+		p.Username = acc.Username
+		p.PrimaryDC = acc.PrimaryDC
+		if acc.IsPremium != nil {
+			v := *acc.IsPremium
+			p.AutoPremium = &v
+		}
+	}
+	if s.sessions != nil {
+		a := s.sessions.Account()
+		if p.DisplayName == "" {
+			p.DisplayName = a.DisplayName
+		}
+		if p.Username == "" {
+			p.Username = a.Username
+		}
+		if p.PrimaryDC == 0 {
+			p.PrimaryDC = a.PrimaryDC
+		}
+		if a.IsPremium != nil {
+			v := *a.IsPremium
+			p.AutoPremium = &v
+		}
+	}
+	return p
+}
+
+func (s *Server) telegramStatus() M {
+	id := s.activeAccountUserIDLocked()
+	acc := s.activeTelegramAccountLocked()
+	primary := acc != nil && acc.Primary
 	proxy := ""
 	hasAuth := false
 	if s.proxy != "" {
@@ -128,22 +177,7 @@ func (s *Server) telegramStatus() M {
 			proxy = u.String()
 		}
 	}
-	prof := s.readStoredProfile(id)
-	if s.sessions != nil {
-		acc := s.sessions.Account()
-		if prof.DisplayName == "" && acc.DisplayName != "" {
-			prof.DisplayName = acc.DisplayName
-		}
-		if prof.Username == "" && acc.Username != "" {
-			prof.Username = acc.Username
-		}
-		if acc.IsPremium != nil {
-			prof.AutoPremium = acc.IsPremium
-		}
-		if prof.PrimaryDC == 0 && acc.PrimaryDC > 0 {
-			prof.PrimaryDC = acc.PrimaryDC
-		}
-	}
+	prof := s.activeStoredProfileLocked(id)
 	now := time.Now()
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
 	stats, _ := s.db.AccountTrafficStats(id, todayStart)
@@ -166,14 +200,27 @@ func (s *Server) telegramStatus() M {
 			floodUntil = u.Unix()
 		}
 	}
+	activeID, activeName := "", ""
+	if acc != nil {
+		activeID = acc.ID
+		activeName = acc.Name
+	}
+	namespace := "control"
+	if acc != nil && !acc.Primary {
+		namespace = acc.Namespace
+	}
 	return M{
-		"online":                 s.sessions != nil,
-		"bound_telegram_user_id": id,
-		"dual_session":           s.dual,
-		"download_online":        s.downloadOnline,
-		"error":                  s.sessionError,
-		"proxy_url":              proxy,
-		"proxy_has_auth":         hasAuth,
+		"online":                   s.sessions != nil,
+		"bound_telegram_user_id":   id,
+		"active_account_id":        activeID,
+		"active_account_name":      activeName,
+		"active_account_primary":   primary,
+		"active_control_namespace": namespace,
+		"dual_session":             primary && s.dual,
+		"download_online":          primary && s.downloadOnline,
+		"error":                    s.sessionError,
+		"proxy_url":                proxy,
+		"proxy_has_auth":           hasAuth,
 		"profile": M{
 			"display_name":   prof.DisplayName,
 			"username":       prof.Username,
@@ -300,7 +347,8 @@ func (s *Server) testProxy(w http.ResponseWriter, r *http.Request) {
 	if sessions != nil {
 		e = sessions.Control(r.Context(), engine.Interactive, test)
 	} else {
-		e = s.offline.Do(r.Context(), engine.Interactive, func(ctx context.Context) error { return test(ctx, s.api, "control") })
+		ns := s.currentAccountNamespace()
+		e = s.offline.Do(r.Context(), engine.Interactive, func(ctx context.Context) error { return test(ctx, s.api, ns) })
 	}
 	data := M{"direct": raw == "", "proxy_ok": raw != "" && result.ProxyOK, "dc_ok": result.DCOK, "rpc_ok": result.RPCOK, "rtt_ms": result.RTT.Milliseconds()}
 	if e != nil {
@@ -344,26 +392,63 @@ func (s *Server) changeSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Namespace == "" {
-		req.Namespace = "control"
-	}
-	if req.Namespace != "control" && req.Namespace != "download" {
-		fail(w, 400, errors.New("命名空间无效"))
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.flow != nil {
 		fail(w, 409, errBusy)
 		return
 	}
+	active := s.activeTelegramAccountLocked()
+	if active == nil {
+		fail(w, 409, errors.New("尚未配置 Telegram 账号"))
+		return
+	}
+	if req.Namespace == "" {
+		req.Namespace = active.Namespace
+		if active.Primary {
+			req.Namespace = "control"
+		}
+	}
+	if r.URL.Path == "/api/telegram/logout" {
+		if active.Primary {
+			if req.Namespace != "control" && req.Namespace != "download" {
+				fail(w, 400, errors.New("命名空间无效"))
+				return
+			}
+		} else {
+			if req.Namespace == "control" {
+				req.Namespace = active.Namespace
+			}
+			if req.Namespace != active.Namespace {
+				fail(w, 400, errors.New("命名空间无效"))
+				return
+			}
+		}
+	} else {
+		if !active.Primary {
+			fail(w, 400, errors.New("独立账号工作区不支持双通道"))
+			return
+		}
+		if req.Namespace != "control" && req.Namespace != "download" {
+			fail(w, 400, errors.New("命名空间无效"))
+			return
+		}
+	}
 	dual := s.dual
 	var e error
 	if r.URL.Path == "/api/telegram/logout" {
 		s.stopWorkers()
-		e = s.api.Logout(r.Context(), req.Namespace)
-		if req.Namespace == "download" {
-			dual = false
+		namespace := req.Namespace
+		e = s.api.Logout(r.Context(), namespace)
+		if active.Primary {
+			if namespace == "download" {
+				dual = false
+			}
+		} else {
+			active.Online = false
+			active.LastError = ""
+			active.CheckedAt = time.Now().Unix()
+			_ = s.saveTelegramAccountsLocked(r.Context())
 		}
 	} else {
 		if req.Enabled == nil {
@@ -393,6 +478,7 @@ func (s *Server) changeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) refreshDialogsAndProfile(ctx context.Context, ss *engine.Sessions) error {
+	accountID := ss.UserID()
 	var selfDialog *store.Dialog
 	err := ss.Control(ctx, engine.Interactive, func(ctx context.Context, api engine.TelegramEngine, ns string) error {
 		ds, e := api.ListDialogs(ctx, ns)
@@ -401,36 +487,50 @@ func (s *Server) refreshDialogsAndProfile(ctx context.Context, ss *engine.Sessio
 		}
 		s.lastRPCAt.Store(time.Now().Unix())
 		return s.db.Write(ctx, func(tx *store.Tx) error {
-			old, e := tx.Dialogs()
+			old, e := tx.AccountDialogs(accountID)
 			if e != nil {
 				return e
 			}
 			for _, d := range old {
-				if e = tx.DeleteDialog(d.PeerKey); e != nil {
+				if e = tx.DeleteAccountDialog(accountID, d.PeerKey); e != nil {
 					return e
 				}
 			}
 			for _, d := range ds {
-				if d.PeerType == "user" && d.RawPeerID == ss.UserID() {
+				if d.PeerType == "user" && d.RawPeerID == accountID {
 					copySelf := d
 					selfDialog = &copySelf
 					continue
 				}
-				if e = tx.SaveDialog(d); e != nil {
+				d.AccountID = accountID
+				if e = tx.SaveAccountDialog(d); e != nil {
 					return e
 				}
 			}
-			return tx.SaveDialog(savedDialog(ss.UserID()))
+			return tx.SaveAccountDialog(savedDialog(accountID))
 		})
 	})
 	if err == nil && selfDialog != nil {
-		p := s.readStoredProfile(ss.UserID())
-		p.UserID = ss.UserID()
-		if selfDialog.Title != "" {
-			p.DisplayName = selfDialog.Title
+		s.mu.Lock()
+		acc := s.activeTelegramAccountByUserIDLocked(accountID)
+		if acc != nil {
+			if selfDialog.Title != "" {
+				acc.DisplayName = selfDialog.Title
+			}
+			acc.Username = selfDialog.Username
+			acc.UpdatedAt = time.Now().Unix()
+			_ = s.saveTelegramAccountsLocked(s.ctx)
 		}
-		p.Username = selfDialog.Username
-		_ = s.writeStoredProfile(ctx, p)
+		if acc == nil || acc.Primary {
+			p := s.readStoredProfile(accountID)
+			p.UserID = accountID
+			if selfDialog.Title != "" {
+				p.DisplayName = selfDialog.Title
+			}
+			p.Username = selfDialog.Username
+			_ = s.writeStoredProfile(context.WithoutCancel(ctx), p)
+		}
+		s.mu.Unlock()
 	}
 	return err
 }
@@ -463,18 +563,25 @@ func (s *Server) updatePremiumProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, _ := s.db.Setting("bound_telegram_user_id")
-	id, _ := strconv.ParseInt(row.Value, 10, 64)
-	if id == 0 && s.sessions != nil {
-		id = s.sessions.UserID()
-	}
-	p := s.readStoredProfile(id)
+	acc := s.activeTelegramAccountLocked()
+	id := s.activeAccountUserIDLocked()
 	if req.IsPremium != nil {
 		val := *req.IsPremium
-		p.ManualPremium = &val
-		if err := s.writeStoredProfile(r.Context(), p); err != nil {
-			fail(w, 500, err)
-			return
+		if acc != nil && !acc.Primary {
+			acc.IsPremium = &val
+			acc.UpdatedAt = time.Now().Unix()
+			if err := s.saveTelegramAccountsLocked(r.Context()); err != nil {
+				fail(w, 500, err)
+				return
+			}
+		} else {
+			p := s.readStoredProfile(id)
+			p.UserID = id
+			p.ManualPremium = &val
+			if err := s.writeStoredProfile(r.Context(), p); err != nil {
+				fail(w, 500, err)
+				return
+			}
 		}
 	}
 	if req.Preset != "" {
@@ -529,8 +636,15 @@ func (s *Server) dialogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.mu.RLock()
+	accountID := s.activeAccountUserIDLocked()
+	s.mu.RUnlock()
+	if accountID == 0 {
+		respond(w, M{"items": []store.Dialog{}, "total": 0}, nil)
+		return
+	}
 	limit, offset := pagination(r)
-	items, total, e := s.db.SearchDialogs(r.URL.Query().Get("q"), limit, offset)
+	items, total, e := s.db.SearchAccountDialogs(accountID, r.URL.Query().Get("q"), limit, offset)
 	respond(w, M{"items": items, "total": total}, e)
 }
 

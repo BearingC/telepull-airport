@@ -13,6 +13,32 @@ import (
 
 const poolNamespace = "acct_1111111111111111"
 
+func TestAccountSessionsUseOwnNamespace(t *testing.T) {
+	m := mock.New()
+	m.Accounts[poolNamespace] = 43
+	s, err := engine.NewAccountSessions(context.Background(), m, poolNamespace, 43)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.UserID() != 43 || s.ControlNamespace() != poolNamespace || s.DownloadNamespace() != poolNamespace {
+		t.Fatalf("account sessions wrong: user=%d control=%s download=%s", s.UserID(), s.ControlNamespace(), s.DownloadNamespace())
+	}
+	var called string
+	m.ExportHook = func(_ context.Context, ns string, _ engine.ExportRequest) (engine.ExportResult, error) {
+		called = ns
+		return engine.ExportResult{DialogID: 1}, nil
+	}
+	if _, err := s.Export(context.Background(), engine.Interactive, engine.ExportRequest{PeerKey: "channel:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if called != poolNamespace {
+		t.Fatalf("account session used namespace %q", called)
+	}
+	if _, err := engine.NewAccountSessions(context.Background(), m, poolNamespace, 44); err == nil {
+		t.Fatal("account session accepted mismatched user ID")
+	}
+}
+
 func TestSessionsPoolIncludesExtraAccounts(t *testing.T) {
 	m := mock.New()
 	m.Accounts[poolNamespace] = 43

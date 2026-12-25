@@ -54,6 +54,11 @@ func queueID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pagination(r)
 	q := r.URL.Query()
+	accountID := s.currentAccountUserID()
+	if accountID == 0 {
+		respond(w, M{"items": []store.Task{}, "total": 0}, nil)
+		return
+	}
 	var source int64
 	if raw := q.Get("source_id"); raw != "" {
 		var err error
@@ -63,7 +68,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	items, total, err := s.db.TaskPageFiltered(q.Get("scope"), q.Get("status"), source, strings.TrimSpace(q.Get("q")), limit, offset)
+	items, total, err := s.db.TaskPageFilteredForAccount(accountID, q.Get("scope"), q.Get("status"), source, strings.TrimSpace(q.Get("q")), limit, offset)
 	if items == nil {
 		items = []store.Task{}
 	}
@@ -73,6 +78,11 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listTaskSiblings(w http.ResponseWriter, r *http.Request) {
 	id, ok := queueID(w, r)
 	if !ok {
+		return
+	}
+	a, err := s.db.Task(id)
+	if err != nil || a.AccountID != s.currentAccountUserID() {
+		fail(w, 404, errors.New("任务不存在"))
 		return
 	}
 	siblings, err := s.db.ActiveSiblings(id)
@@ -91,6 +101,9 @@ func (s *Server) removeOneTaskRecord(ctx context.Context, id int64, opts deleteT
 	a, err := s.db.Task(id)
 	if err != nil {
 		return err
+	}
+	if a.AccountID != s.currentAccountUserID() {
+		return errors.New("任务不属于当前账号")
 	}
 	if a.Status != "completed" && a.Status != "cancelled" && a.Status != "failed" {
 		return errors.New("仅允许删除已完成、已取消或已失败的任务记录")
@@ -128,7 +141,7 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.removeOneTaskRecord(r.Context(), id, opts)
 	if err == nil {
-		if counts, e := s.db.TaskCounts(); e == nil {
+		if counts, e := s.db.TaskCountsForAccount(s.currentAccountUserID()); e == nil {
 			s.hub.broadcast("task_status", M{"counts": counts})
 		}
 	}
@@ -157,6 +170,13 @@ func (s *Server) controlTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changeTask(ctx context.Context, id int64, action string, opts taskOptions) error {
+	a, err := s.db.Task(id)
+	if err != nil {
+		return err
+	}
+	if a.AccountID != s.currentAccountUserID() {
+		return errors.New("任务不属于当前账号")
+	}
 	switch action {
 	case "pause":
 		return s.dl.PauseTask(ctx, id, opts.Immediate)
@@ -322,6 +342,7 @@ func (s *Server) batchTasks(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[id] = true
 	}
+	activeAccountID := s.currentAccountUserID()
 	var affected int64
 	failures := map[int64]string{}
 	var err error
@@ -329,7 +350,7 @@ func (s *Server) batchTasks(w http.ResponseWriter, r *http.Request) {
 	case "clear_completed":
 		err = s.db.Write(r.Context(), func(tx *store.Tx) error {
 			var e error
-			affected, e = tx.ClearCompleted(input.IDs)
+			affected, e = tx.ClearCompletedForAccount(activeAccountID, input.IDs)
 			return e
 		})
 	case "delete_records":
@@ -346,7 +367,7 @@ func (s *Server) batchTasks(w http.ResponseWriter, r *http.Request) {
 	case "redownload_failed", "retry_failed":
 		ids := input.IDs
 		if len(ids) == 0 {
-			ids, err = s.db.TaskIDsByStatus("failed", input.SourceID)
+			ids, err = s.db.TaskIDsByStatusForAccount(activeAccountID, "failed", input.SourceID)
 		}
 		actName := "redownload"
 		if input.Action == "retry_failed" {

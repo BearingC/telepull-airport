@@ -9,6 +9,7 @@ type Setting struct {
 }
 
 type Dialog struct {
+	AccountID  int64  `db:"account_id" json:"account_id,omitempty"`
 	PeerKey    string `db:"peer_key" json:"peer_key"`
 	PeerType   string `db:"peer_type" json:"peer_type"`
 	RawPeerID  int64  `db:"raw_peer_id" json:"raw_peer_id"`

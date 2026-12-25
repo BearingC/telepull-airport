@@ -56,6 +56,7 @@ watch(connected, online => {
     notify('实时连接已断开，请在恢复后重新登录', true)
   }
 })
+watch(() => telegram.value?.active_account_id, () => { if (!active.value) ns.value = 'control' })
 onBeforeUnmount(() => { if (dashboard.value) void cancel() })
 onPush(({ type, data }) => {
   if (!active.value || !type.startsWith('login_')) return
@@ -167,7 +168,7 @@ async function toggleDual() {
 }
 
 async function logout(namespace: 'control' | 'download') {
-  const label = namespace === 'control' ? '主账号会话' : '专用下载加速通道'
+  const label = namespace === 'control' ? '当前账号会话' : '专用下载加速通道'
   if (!await ask(`确定退出${label}？正在运行的下载任务将自动暂停。`)) return
   busy.value = true
   await run(async () => {
@@ -186,8 +187,8 @@ async function logout(namespace: 'control' | 'download') {
   <ProxyForm v-if="step === 1" wizard @next="step = 2" />
   <template v-else-if="telegram">
     <div v-if="!wizard" class="notice">
-      <span>需要使用多个 Telegram 账号轮换扫描/下载？请前往账号池管理备用账号；这里继续管理主账号和双通道。</span>
-      <RouterLink class="button push" to="/telegram-accounts">打开 Telegram 账号池</RouterLink>
+      <span>每个 Telegram 账号都是独立工作区。添加、登录或切换账号请前往「TG 账号切换」；这里管理当前工作区的登录、资料和双通道。</span>
+      <RouterLink class="button push" to="/telegram-accounts">打开 TG 账号切换</RouterLink>
     </div>
     <!-- 已登录主账号画像卡片 -->
     <div v-if="telegram.online" class="profile-card stack">
@@ -197,6 +198,7 @@ async function logout(namespace: 'control' | 'download') {
           <div>
             <div class="row" style="gap:8px;flex-wrap:wrap">
               <strong style="font-size:15.5px">{{ displayTitle }}</strong>
+              <span v-if="telegram.active_account_name" class="pill">{{ telegram.active_account_name }}</span>
               <span v-if="profile?.is_premium" class="pill vip"><Crown style="width:13px;height:13px" />Premium 会员</span>
               <span class="pill completed">在线</span>
               <span v-if="telegram.dual_session && telegram.download_online" class="pill downloading"><Zap style="width:12px;height:12px" />双通道并发</span>
@@ -256,8 +258,8 @@ async function logout(namespace: 'control' | 'download') {
     </div>
 
     <div v-else class="inset stack tight">
-      <strong>尚未连接 Telegram 账号</strong>
-      <small>只需扫码或手机号登录 1 次即可完成所有频道监听、历史扫描与自动归档，无需申请任何开发者 API 凭证。</small>
+      <strong>当前工作区尚未连接 Telegram 账号</strong>
+      <small>只需扫码或手机号登录 1 次即可完成当前工作区的频道监听、历史扫描与自动归档，无需申请任何开发者 API 凭证。</small>
     </div>
 
     <p v-if="telegram.error" class="danger">{{ telegram.error }}</p>
@@ -266,7 +268,7 @@ async function logout(namespace: 'control' | 'download') {
     <template v-if="active">
       <div class="inset stack">
         <div class="row split">
-          <span>正在授权{{ ns === 'control' ? '主账号会话' : '专用下载加速通道' }} · <strong>剩余 {{ remaining }} 秒</strong></span>
+          <span>正在授权{{ ns === 'control' ? '当前账号会话' : '专用下载加速通道' }} · <strong>剩余 {{ remaining }} 秒</strong></span>
           <button type="button" @click="cancel">取消登录</button>
         </div>
         <template v-if="qr">
@@ -306,7 +308,7 @@ async function logout(namespace: 'control' | 'download') {
     </template>
 
     <!-- 高级可选折叠区：为什么有双通道，按需开启，绝不在首次引导打扰 -->
-    <details v-if="!wizard && telegram.online" :open="telegram.dual_session || ns === 'download'">
+    <details v-if="!wizard && telegram.online && telegram.active_account_primary" :open="telegram.dual_session || ns === 'download'">
       <summary class="row split" style="cursor:pointer">
         <span class="heading-with-icon">
           <Zap /><strong>进阶可选 · 并发加速通道（边下大文件边实时同步）</strong>
@@ -322,7 +324,7 @@ async function logout(namespace: 'control' | 'download') {
         <div class="row split inset">
           <div>
             <strong>专用下载通道状态</strong>
-            <small>{{ telegram.download_online ? '已就绪（与主账号一致）' : '尚未授权专用下载通道' }}</small>
+            <small>{{ telegram.download_online ? '已就绪（与当前账号一致）' : '尚未授权专用下载通道' }}</small>
           </div>
           <div class="row" style="gap:10px">
             <template v-if="telegram.download_online">

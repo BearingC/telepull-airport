@@ -63,8 +63,21 @@ func (s *Server) sourceView(a store.Source) sourceView {
 	return sourceView{a, s.poller.ActualPollLagSec(a.ID), rules, routing, ctxTag}
 }
 
+func (s *Server) activeSource(id int64) (store.Source, error) {
+	a, err := s.db.Source(id)
+	if err != nil || a.Deleted || s.currentAccountUserID() != a.AccountID {
+		return store.Source{}, errors.New("订阅源不存在")
+	}
+	return a, nil
+}
+
 func (s *Server) listSources(w http.ResponseWriter, r *http.Request) {
-	sources, err := s.db.Sources()
+	accountID := s.currentAccountUserID()
+	if accountID == 0 {
+		respond(w, M{"items": []sourceView{}, "total": 0}, nil)
+		return
+	}
+	sources, err := s.db.SourcesForAccount(accountID)
 	items := make([]sourceView, 0, len(sources))
 	for _, a := range sources {
 		items = append(items, s.sourceView(a))
@@ -93,17 +106,18 @@ func (s *Server) saveSource(w http.ResponseWriter, r *http.Request) {
 	}
 	var a store.Source
 	var err error
+	accountID := s.currentAccountUserID()
 	if r.Method == "POST" {
-		if s.sessions == nil {
+		if s.sessions == nil || accountID == 0 {
 			fail(w, 409, engine.ErrOffline)
 			return
 		}
-		d, e := s.db.Dialog(in.PeerKey)
+		d, e := s.db.AccountDialog(accountID, in.PeerKey)
 		if e != nil {
 			fail(w, 400, errors.New("请从已刷新的对话列表选择订阅源"))
 			return
 		}
-		a = store.Source{AccountID: s.sessions.UserID(), PeerKey: d.PeerKey, PeerType: d.PeerType, RawPeerID: d.RawPeerID, TDLChatArg: d.TDLChatArg,
+		a = store.Source{AccountID: accountID, PeerKey: d.PeerKey, PeerType: d.PeerType, RawPeerID: d.RawPeerID, TDLChatArg: d.TDLChatArg,
 			Title: d.Title, Username: d.Username, Enabled: true, AutoWatch: true, PollIntervalSec: 60, TargetDir: s.settings.DefaultTarget, MediaMode: s.settings.MediaMode, NamingTemplate: s.settings.NamingTemplate, FilterRulesJSON: "{}"}
 	} else {
 		id, ok := queueID(w, r)
@@ -111,7 +125,7 @@ func (s *Server) saveSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a, err = s.db.Source(id)
-		if err != nil || a.Deleted {
+		if err != nil || a.Deleted || a.AccountID != accountID {
 			fail(w, 404, errors.New("订阅源不存在"))
 			return
 		}
@@ -246,6 +260,10 @@ func (s *Server) removeSource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, err := s.activeSource(id); err != nil {
+		fail(w, 404, err)
+		return
+	}
 	err := s.db.Write(r.Context(), func(tx *store.Tx) error { return tx.RemoveSource(id) })
 	if err != nil {
 		fail(w, 409, err)
@@ -264,8 +282,8 @@ func (s *Server) pollSource(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, engine.ErrOffline)
 		return
 	}
-	src, err := s.db.Source(id)
-	if err != nil || src.Deleted || !src.Enabled {
+	src, err := s.activeSource(id)
+	if err != nil || !src.Enabled {
 		fail(w, 409, errors.New("该订阅源不存在或已禁用"))
 		return
 	}
@@ -277,8 +295,8 @@ func (s *Server) uploadPoster(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	src, err := s.db.Source(id)
-	if err != nil || src.Deleted {
+	src, err := s.activeSource(id)
+	if err != nil {
 		fail(w, 404, errors.New("订阅源不存在"))
 		return
 	}
@@ -376,8 +394,8 @@ func (s *Server) discoverSourceTags(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		src, err = s.db.Source(id)
-		if err != nil || src.Deleted {
+		src, err = s.activeSource(id)
+		if err != nil {
 			fail(w, 404, errors.New("订阅源不存在"))
 			return
 		}
@@ -386,12 +404,13 @@ func (s *Server) discoverSourceTags(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, engine.ErrOffline)
 			return
 		}
-		d, err := s.db.Dialog(req.PeerKey)
+		accountID := s.currentAccountUserID()
+		d, err := s.db.AccountDialog(accountID, req.PeerKey)
 		if err != nil {
 			fail(w, 404, errors.New("未找到该对话缓存"))
 			return
 		}
-		src = store.Source{AccountID: s.sessions.UserID(), PeerKey: d.PeerKey, PeerType: d.PeerType, RawPeerID: d.RawPeerID, TDLChatArg: d.TDLChatArg, Title: d.Title}
+		src = store.Source{AccountID: accountID, PeerKey: d.PeerKey, PeerType: d.PeerType, RawPeerID: d.RawPeerID, TDLChatArg: d.TDLChatArg, Title: d.Title}
 	} else {
 		fail(w, 400, errors.New("请指定订阅编号或 peer_key"))
 		return
@@ -441,8 +460,8 @@ func (s *Server) previewSourceRouting(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		src, err = s.db.Source(id)
-		if err != nil || src.Deleted {
+		src, err = s.activeSource(id)
+		if err != nil {
 			fail(w, 404, errors.New("订阅源不存在"))
 			return
 		}
@@ -451,13 +470,14 @@ func (s *Server) previewSourceRouting(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, engine.ErrOffline)
 			return
 		}
-		d, err := s.db.Dialog(req.PeerKey)
+		accountID := s.currentAccountUserID()
+		d, err := s.db.AccountDialog(accountID, req.PeerKey)
 		if err != nil {
 			fail(w, 404, errors.New("未找到该对话缓存"))
 			return
 		}
 		src = store.Source{
-			AccountID:      s.sessions.UserID(),
+			AccountID:      accountID,
 			PeerKey:        d.PeerKey,
 			PeerType:       d.PeerType,
 			RawPeerID:      d.RawPeerID,

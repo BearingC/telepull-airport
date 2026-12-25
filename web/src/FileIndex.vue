@@ -2,7 +2,7 @@
 import { ask } from './confirm'
 import { onMounted, ref } from 'vue'
 import { FileSearch, RotateCcw, Search } from 'lucide-vue-next'
-import { bytes, post, query, run, usePage, when } from './api'
+import { bytes, onPush, post, query, run, usePage, when } from './api'
 import type { FileRecord, Page } from './models'
 import Pager from './Pager.vue'
 
@@ -11,6 +11,7 @@ const { rows, page, pages, total, load, loading } = usePage<FileRecord>(() => 'i
 const missing = ref<Page<FileRecord> & { unavailable: number }>()
 const busy = ref(false)
 onMounted(() => load())
+onPush(({ type }) => { if (type === 'account_switched') void load(1) })
 
 async function check() {
   busy.value = true

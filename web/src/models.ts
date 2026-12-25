@@ -9,6 +9,7 @@ export interface TelegramStats {
 }
 export interface Telegram {
   online: boolean; dual_session: boolean; download_online: boolean
+  active_account_id?: string; active_account_name?: string; active_account_primary?: boolean; active_control_namespace?: string
   bound_telegram_user_id: number; proxy_url: string; proxy_has_auth?: boolean; error: string
   profile?: TelegramProfile; stats?: TelegramStats
 }
@@ -177,8 +178,12 @@ export interface TelegramAccount {
   id: string; name: string; namespace: string
   user_id?: number; display_name?: string; username?: string; is_premium?: boolean; primary_dc?: number
   enabled: boolean; primary?: boolean; online?: boolean; last_error?: string; checked_at?: number
-  created_at?: number; updated_at?: number; in_pool: boolean; logging_in: boolean
+  created_at?: number; updated_at?: number; active: boolean; logging_in: boolean
+  sources: number; active_tasks: number
 }
 export interface TelegramAccountList {
-  items: TelegramAccount[]; pool_enabled: boolean; primary_online: boolean; primary_dual: boolean
+  items: TelegramAccount[]
+  active_account_id: string; active_online: boolean; active_primary: boolean
+  active_control_namespace: string; dual_session: boolean
+  primary_online?: boolean; primary_dual?: boolean
 }

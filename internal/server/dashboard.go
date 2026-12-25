@@ -36,17 +36,18 @@ func (s *Server) volumes() []volumeInfo {
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	counts, e := s.db.TaskCounts()
+	accountID := s.activeAccountUserIDLocked()
+	counts, e := s.db.TaskCountsForAccount(accountID)
 	if e != nil {
 		fail(w, 500, e)
 		return
 	}
-	recent, e := s.db.RecentTasks()
+	recent, e := s.db.RecentTasksForAccount(accountID)
 	if e != nil {
 		fail(w, 500, e)
 		return
 	}
-	sources, e := s.db.Sources()
+	sources, e := s.db.SourcesForAccount(accountID)
 	if e != nil {
 		fail(w, 500, e)
 		return
@@ -55,7 +56,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	for _, a := range sources {
 		items = append(items, M{"id": a.ID, "title": a.Title, "enabled": a.Enabled, "auto_watch": a.AutoWatch, "poll_interval_sec": a.PollIntervalSec, "last_polled_at": a.LastPolledAt, "actual_poll_lag_sec": s.poller.ActualPollLagSec(a.ID)})
 	}
-	allSources, _ := s.db.AllSources()
+	allSources, _ := s.db.AllSourcesForAccount(accountID)
 	sourceTitles := make(map[int64]string, len(allSources))
 	for _, a := range allSources {
 		sourceTitles[a.ID] = a.Title
@@ -70,7 +71,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if s.dl != nil {
 		pausing = s.dl.PausingAfterCurrent()
 	}
-	paused, e := s.db.DiskPaused()
+	paused, e := s.db.DiskPausedForAccount(accountID)
 	respond(w, M{
 		"version": Version, "engine_mode": s.api.Mode(), "engine_ready": s.version != "",
 		"tdl_version": s.version, "ffmpeg_version": s.ffmpeg, "telegram": s.telegramStatus(),
@@ -99,7 +100,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		data["engine_mode"] = s.api.Mode()
 		data["engine_version"] = s.version
 		data["generated_at"] = time.Now().UTC().Format(time.RFC3339)
-		data["counts"], e = s.db.TaskCounts()
+		data["counts"], e = s.db.TaskCountsForAccount(s.currentAccountUserID())
 	}
 	respond(w, redact.RedactMap(data), e)
 }

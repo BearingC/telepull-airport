@@ -48,7 +48,11 @@ func newQueueAPI(t *testing.T) *queueAPI {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = db.Write(ctx, func(tx *store.Tx) error { return tx.SaveDialog(mockEngine.Dialogs[0]) }); e != nil {
+	if e = db.Write(ctx, func(tx *store.Tx) error {
+		d := mockEngine.Dialogs[0]
+		d.AccountID = 42
+		return tx.SaveAccountDialog(d)
+	}); e != nil {
 		t.Fatal(e)
 	}
 	roots := []string{dir}

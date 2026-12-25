@@ -175,7 +175,10 @@ func (p *Poller) Start(parent context.Context) {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 		for ctx.Err() == nil {
-			sources, e := p.DB.Sources()
+			if p.Sessions == nil {
+				return
+			}
+			sources, e := p.DB.SourcesForAccount(p.Sessions.UserID())
 			if e != nil && p.OnError != nil {
 				p.OnError(0, e)
 			}

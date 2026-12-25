@@ -102,7 +102,7 @@ function connect() {
       live.value = new Map(rows.map(row => [row.task_id, row]))
       speed.value = rows.reduce((sum,row) => sum + (row.speed_bps || 0), 0)
     }
-    if (['disk_warning','task_status','poll_event'].includes(event.type)) {
+    if (['disk_warning','task_status','poll_event','account_switched'].includes(event.type)) {
       // 一个批次可能同时改变很多任务状态，合并突发事件，避免重复拉取总览。
       window.clearTimeout(refreshTimeout)
       refreshTimeout=window.setTimeout(() => run(refresh),150)

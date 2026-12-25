@@ -383,15 +383,15 @@ def verify_spk(spk_path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=[*TARGETS, *ARCH_ALIASES, "all"], default="all")
-    parser.add_argument("--version", default="3.1.0")
-    parser.add_argument("--build", default="0006")
+    parser.add_argument("--version", default="3.2.0")
+    parser.add_argument("--build", default="0007")
     parser.add_argument("--tdl-cache-dir", type=Path, default=DIST / "tdl-cache" / TDL)
     parser.add_argument("--mihomo-cache-dir", type=Path, default=DIST / "mihomo-cache" / MIHOMO)
     parser.add_argument("--skip-web-build", action="store_true", help="前端产物已最新时跳过重复构建")
     args = parser.parse_args()
 
     if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[A-Za-z0-9.-]+)?", args.version, re.ASCII):
-        parser.error("版本号应为 3.1.0 或 3.1.0-beta.1 等格式")
+        parser.error("版本号应为 3.2.0 或 3.2.0-beta.1 等格式")
     if not re.fullmatch(r"\d{4}", args.build, re.ASCII):
         parser.error("build 编号应为 4 位数字，如 0001")
 

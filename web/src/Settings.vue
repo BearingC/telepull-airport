@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ask } from './confirm'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Bell, Copy, Crown, Filter, FolderSearch, FolderSync, Globe,
   HardDrive, KeyRound, Link2, LockKeyhole, RefreshCw, ShieldCheck, SlidersHorizontal, Trash2,
@@ -25,7 +26,13 @@ const tabs = [
   { name: '文件索引', icon: FolderSearch },
   { name: '管理安全', icon: ShieldCheck },
 ]
-const tab = ref(0)
+const route = useRoute()
+const tabByQuery: Record<string, number> = { download: 0, network: 1, telegram: 2, notify: 3, index: 4, security: 5 }
+const tab = ref(tabByQuery[String(route.query.tab ?? '')] ?? 0)
+watch(() => route.query.tab, value => {
+  const i = tabByQuery[String(value ?? '')]
+  if (i !== undefined) tab.value = i
+})
 const values = ref<Settings>()
 const origins = ref('')
 const current = ref('')
@@ -190,7 +197,7 @@ async function logout(all: boolean) {
     <ProxySubscriptions v-if="tab === 1" />
 
     <section v-if="tab === 2" class="panel stack">
-      <h2 class="heading-with-icon"><KeyRound />Telegram 账号与加速通道</h2>
+      <h2 class="heading-with-icon"><KeyRound />Telegram 账号工作区</h2>
       <Account />
     </section>
 

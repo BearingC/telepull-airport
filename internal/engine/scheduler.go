@@ -157,6 +157,7 @@ type workSlot struct {
 type Sessions struct {
 	api               TelegramEngine
 	control, download *Scheduler
+	controlNS         string
 	downloadNS        string
 	userID            int64
 	account           AccountInfo
@@ -169,12 +170,23 @@ func NewSessions(ctx context.Context, api TelegramEngine, dual bool) (*Sessions,
 	return NewSessionsWithPool(ctx, api, dual, nil)
 }
 
+// NewAccountSessions binds one standalone account namespace. It is used by the
+// independent-workspace mode where every account has its own control and
+// download namespace instead of a shared primary control plane.
+func NewAccountSessions(ctx context.Context, api TelegramEngine, ns string, expectedUserID int64) (*Sessions, error) {
+	return newSessions(ctx, api, ns, false, expectedUserID, nil)
+}
+
 // NewSessionsWithPool 额外探测下载池账号。任一备用账号探测失败只被忽略，
 // 主账号仍按原有规则建立绑定。
 func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, pool []DownloadPoolAccount) (*Sessions, error) {
+	return newSessions(ctx, api, "control", dual, 0, pool)
+}
+
+func newSessions(ctx context.Context, api TelegramEngine, controlNS string, dual bool, expectedUserID int64, pool []DownloadPoolAccount) (*Sessions, error) {
 	c := new(Scheduler)
-	s := &Sessions{api: api, control: c, download: c, downloadNS: "control"}
-	names := []string{"control"}
+	s := &Sessions{api: api, control: c, download: c, controlNS: controlNS, downloadNS: controlNS}
+	names := []string{controlNS}
 	if dual {
 		names = append(names, "download")
 	}
@@ -187,11 +199,14 @@ func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, poo
 			if !a.Online || a.UserID <= 0 {
 				return ErrOffline
 			}
+			if expectedUserID > 0 && s.userID == 0 && a.UserID != expectedUserID {
+				return ErrAccountMismatch
+			}
 			if s.userID != 0 && a.UserID != s.userID {
 				return ErrAccountMismatch
 			}
 			s.userID = a.UserID
-			if ns == "control" {
+			if ns == controlNS {
 				s.account = a
 			}
 			return nil
@@ -204,7 +219,7 @@ func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, poo
 		s.download = new(Scheduler)
 		s.downloadNS = "download"
 	}
-	s.exportSlots = []*workSlot{{ns: "control", scheduler: s.control, primary: true, accountID: "primary"}}
+	s.exportSlots = []*workSlot{{ns: controlNS, scheduler: s.control, primary: true, accountID: "primary"}}
 	s.downloadSlots = []*workSlot{{ns: s.downloadNS, scheduler: s.download, primary: true, accountID: "primary"}}
 
 	// 并发探测备用账号，避免一个离线账号拖慢主账号启动。
@@ -216,7 +231,7 @@ func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, poo
 		}
 		results := make(chan probeResult, len(pool))
 		for _, account := range pool {
-			if account.Namespace == "" || account.Namespace == "control" || account.Namespace == "download" {
+			if account.Namespace == "" || account.Namespace == controlNS || account.Namespace == "download" {
 				results <- probeResult{account: account, err: errors.New("账号池命名空间冲突")}
 				continue
 			}
@@ -250,6 +265,8 @@ func NewSessionsWithPool(ctx context.Context, api TelegramEngine, dual bool, poo
 
 func (s *Sessions) DownloadNamespace() string { return s.downloadNS }
 
+func (s *Sessions) ControlNamespace() string { return s.controlNS }
+
 func (s *Sessions) UserID() int64 { return s.userID }
 
 func (s *Sessions) Account() AccountInfo { return s.account }
@@ -274,7 +291,7 @@ func (s *Sessions) DownloadPoolNamespaces() []string {
 }
 
 func (s *Sessions) Control(ctx context.Context, k Kind, fn func(context.Context, TelegramEngine, string) error) error {
-	return s.control.Do(ctx, k, func(ctx context.Context) error { return fn(ctx, s.api, "control") })
+	return s.control.Do(ctx, k, func(ctx context.Context) error { return fn(ctx, s.api, s.controlNS) })
 }
 
 func slotReady(slot *workSlot, now time.Time) bool {

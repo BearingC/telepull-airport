@@ -193,7 +193,7 @@ func (s *Server) registerQuickDownload(m *http.ServeMux) {
 
 func (s *Server) resolveDialogForLink(ctx context.Context, ss *engine.Sessions, link ParsedLink, refreshed *bool) (store.Dialog, error) {
 	findInCache := func() (store.Dialog, bool) {
-		dialogs, err := s.db.Dialogs()
+		dialogs, err := s.db.AccountDialogs(ss.UserID())
 		if err != nil {
 			return store.Dialog{}, false
 		}
@@ -468,7 +468,7 @@ func (s *Server) submitQuickDownload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err)
 		return
 	}
-	if counts, e := s.db.TaskCounts(); e == nil {
+	if counts, e := s.db.TaskCountsForAccount(ss.UserID()); e == nil {
 		s.hub.broadcast("task_status", M{"counts": counts})
 	}
 	respond(w, M{"enqueued": len(taskIDs), "skipped_duplicate": skippedDup, "task_ids": taskIDs, "items": views}, nil)

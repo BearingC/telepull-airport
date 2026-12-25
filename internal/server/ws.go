@@ -142,7 +142,7 @@ func (s *Server) monitor() {
 	defer tick.Stop()
 	prev := map[int64]store.Transfer{}
 	last := time.Now()
-	counts, _ := s.db.TaskCounts()
+	counts, _ := s.db.TaskCountsForAccount(s.currentAccountUserID())
 	var sources []store.Source
 	var volumes []volumeInfo
 	var nextDisk, maintenance time.Time
@@ -152,7 +152,8 @@ func (s *Server) monitor() {
 		case <-s.ctx.Done():
 			return
 		case now := <-tick.C:
-			current, e := s.db.Transfers()
+			accountID := s.currentAccountUserID()
+			current, e := s.db.TransfersForAccount(accountID)
 			if e != nil {
 				continue
 			}
@@ -176,7 +177,7 @@ func (s *Server) monitor() {
 				s.hub.broadcast("task_progress", updates)
 			}
 			last = now
-			if n, e := s.db.TaskCounts(); e == nil {
+			if n, e := s.db.TaskCountsForAccount(accountID); e == nil {
 				changed := !reflect.DeepEqual(n, counts)
 				for id, old := range prev {
 					if next[id].Status == old.Status {
@@ -193,7 +194,7 @@ func (s *Server) monitor() {
 				counts = n
 			}
 			prev = next
-			if rows, e := s.db.Sources(); e == nil && !reflect.DeepEqual(rows, sources) {
+			if rows, e := s.db.SourcesForAccount(accountID); e == nil && !reflect.DeepEqual(rows, sources) {
 				for i, a := range rows {
 					if i >= len(sources) || !reflect.DeepEqual(a, sources[i]) {
 						s.hub.broadcast("poll_event", M{"source_id": a.ID, "last_seen_msg_id": a.LastSeenMsgID, "last_polled_at": a.LastPolledAt})
@@ -205,7 +206,7 @@ func (s *Server) monitor() {
 				nextDisk = now.Add(15 * time.Second)
 				v := s.volumes()
 				s.mu.RUnlock()
-				n, _ := s.db.DiskPaused()
+				n, _ := s.db.DiskPausedForAccount(accountID)
 				if low != n || !sameWarnings(v, volumes) {
 					s.hub.broadcast("disk_warning", M{"volumes": v, "paused": n})
 					if n > 0 && s.notifier != nil {
